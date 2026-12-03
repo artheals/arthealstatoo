@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+:root {
+  --background: #000000;
+  --foreground: #ffffff;
+  --surface: #0A0A0A;
+  --surface-hover: #121212;
+  --border: rgba(255, 255, 255, 0.05);
+}
+
+@theme {
+  --font-serif: var(--font-cormorant);
+  --font-sans: var(--font-inter);
+  
+  --color-ink-900: #000000;
+  --color-ink-800: #0a0a0a;
+  --color-ink-700: #111111;
+  --color-ink-600: #1a1a1a;
+  
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+
+  --animate-fade-in: fadeIn 0.8s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* 🏛️ Absolute Masterpiece Scrollbar Purge [NUCLEAR] */
+/* This is the definitive refinement to eliminate the persistent scrollbar in elite Chromium builds */
+
+/* 1. Global Reset for all modern browsers */
+* {
+  scrollbar-width: none !important; /* Firefox */
+  -ms-overflow-style: none !important; /* IE and Edge */
+}
+
+/* 2. Chromium-specific root and global resets */
+::-webkit-scrollbar,
+*::-webkit-scrollbar,
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* 3. Root-level immersion state */
+html, body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  overflow-y: auto; /* Standard scroll behavior — scrollbar is already hidden via CSS rules above */
+}
+
+
+
+h1, h2, h3, h4, .font-serif {
+  font-family: var(--font-cormorant);
+}
+
+.font-sans {
+  font-family: var(--font-inter);
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@utility pro-glass {
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(40px) saturate(200%);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+@utility chromatic-hover {
+  transition: filter 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chromatic-hover:hover {
+  filter: drop-shadow(-2px 0px 0px rgba(255, 0, 0, 0.3)) 
+          drop-shadow(2px 0px 0px rgba(0, 255, 255, 0.3));
+}
+
+::selection {
+  background: white;
+  color: black;
+}
