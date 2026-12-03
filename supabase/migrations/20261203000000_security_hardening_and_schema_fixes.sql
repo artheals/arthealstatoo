@@ -72,3 +72,26 @@ create policy "Allow staff read own profile" on public.staff
     auth_user_id = (select auth.uid())
     or (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
   );
+
+-- 5. Explicit least-privilege table grants (required on newer Supabase projects
+--    where SQL-created tables do not auto-grant Data API role privileges)
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant select on public.site_settings, public.categories, public.artists, public.artworks, public.aftercare, public.healing_projects to anon, authenticated;
+grant select on public.bookings, public.staff to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+
+-- 6. Enable Realtime on bookings for Admin Dashboard live notifications
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'bookings'
+  ) then
+    alter publication supabase_realtime add table public.bookings;
+  end if;
+end $$;
