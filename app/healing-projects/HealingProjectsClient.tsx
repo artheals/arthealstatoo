@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Search, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { imageUrl, type HealingProject } from "@/lib/supabase/queries";
 
 interface HealingProjectsClientProps {
@@ -13,10 +14,52 @@ interface HealingProjectsClientProps {
 
 const ARCHIVE_PAGE_SIZE = 6;
 
+function buildPaginationItems(
+  currentPage: number,
+  totalPages: number
+): Array<number | "ellipsis-left" | "ellipsis-right"> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+
+  const items: Array<number | "ellipsis-left" | "ellipsis-right"> = [1];
+  const windowStart = Math.max(2, currentPage - 1);
+  const windowEnd = Math.min(totalPages - 1, currentPage + 1);
+
+  if (windowStart > 2) {
+    items.push("ellipsis-left");
+  }
+
+  for (let p = windowStart; p <= windowEnd; p += 1) {
+    items.push(p);
+  }
+
+  if (windowEnd < totalPages - 1) {
+    items.push("ellipsis-right");
+  }
+
+  items.push(totalPages);
+  return items;
+}
+
 export default function HealingProjectsClient({ projects }: HealingProjectsClientProps) {
   const shouldReduceMotion = useReducedMotion();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const archiveSectionRef = useRef<HTMLElement | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
-  const [visibleArchiveCount, setVisibleArchiveCount] = useState(ARCHIVE_PAGE_SIZE);
+  const rawPageParam = searchParams.get("page") || "1";
+  const parsedUrlPage = Number.parseInt(rawPageParam, 10);
+  const urlPage = Number.isFinite(parsedUrlPage) && parsedUrlPage >= 1 ? parsedUrlPage : 1;
+
+  // Keep immediate UI responsiveness synced cleanly to URL ?page= param
+  const [pageState, setPageState] = useState<{ urlParam: string; value: number }>({
+    urlParam: rawPageParam,
+    value: urlPage,
+  });
+  const requestedPage = pageState.urlParam === rawPageParam ? pageState.value : urlPage;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
@@ -29,10 +72,51 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
     });
   }, [projects, normalizedQuery]);
 
-  const leadStory = !isSearching && projects.length > 0 ? projects[0] : null;
   const archivePool = isSearching ? filteredProjects : projects.slice(1);
-  const visibleArchive = archivePool.slice(0, visibleArchiveCount);
-  const hasMoreArchive = archivePool.length > visibleArchiveCount;
+  const totalPages = Math.max(1, Math.ceil(archivePool.length / ARCHIVE_PAGE_SIZE));
+  const currentPage = Math.max(1, Math.min(totalPages, requestedPage));
+
+  // Lead Story hero displays cleanly on Page 1 (omitted on Page 2+ and during search)
+  const leadStory =
+    !isSearching && currentPage === 1 && projects.length > 0 ? projects[0] : null;
+
+  const startIndex = (currentPage - 1) * ARCHIVE_PAGE_SIZE;
+  const endIndex = Math.min(archivePool.length, startIndex + ARCHIVE_PAGE_SIZE);
+  const visibleArchive = archivePool.slice(startIndex, endIndex);
+  const paginationItems = buildPaginationItems(currentPage, totalPages);
+
+  const updateUrlPage = (nextPage: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextPage <= 1) {
+      params.delete("page");
+    } else {
+      params.set("page", String(nextPage));
+    }
+    const queryString = params.toString();
+    const targetUrl = queryString ? `${pathname}?${queryString}` : pathname;
+    router.replace(targetUrl, { scroll: false });
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === currentPage) return;
+
+    setPageState({ urlParam: rawPageParam, value: clamped });
+    updateUrlPage(clamped);
+
+    archiveSectionRef.current?.scrollIntoView({
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    if (currentPage !== 1) {
+      setPageState({ urlParam: rawPageParam, value: 1 });
+      updateUrlPage(1);
+    }
+  };
 
   const getStoryHref = (project: HealingProject) =>
     project.slug?.current
@@ -79,17 +163,14 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
               aria-label="Search healing project stories"
               placeholder="Search stories, themes, or dates..."
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setVisibleArchiveCount(ARCHIVE_PAGE_SIZE);
-              }}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="w-full min-h-[44px] bg-zinc-950 border border-white/15 rounded-full pl-11 pr-10 py-2.5 text-sm font-sans text-white placeholder:text-zinc-500 outline-none focus:border-white/40 transition-colors"
             />
             {isSearching && (
               <button
                 type="button"
                 aria-label="Clear story search"
-                onClick={() => setSearchQuery("")}
+                onClick={() => handleSearchChange("")}
                 className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X size={14} />
@@ -99,7 +180,7 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
         )}
       </section>
 
-      {/* Featured Lead Story (#1 Latest) */}
+      {/* Featured Lead Story (#1 Latest — Page 1 only) */}
       {leadStory && (
         <motion.article
           initial={shouldReduceMotion ? false : { opacity: 0, y: 20 }}
@@ -161,10 +242,10 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
         </motion.article>
       )}
 
-      {/* Editorial Archive Grid (Stories #2+ or Search Results) */}
+      {/* Editorial Archive Grid (Paginated 6 per page) */}
       {(visibleArchive.length > 0 || isSearching) && (
-        <section className="flex flex-col gap-10">
-          <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+        <section ref={archiveSectionRef} className="flex flex-col gap-10 scroll-mt-28">
+          <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-white/10 pb-4">
             <h2 className="font-serif text-2xl md:text-3xl text-white font-light">
               {isSearching ? (
                 <>
@@ -177,8 +258,10 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
                 </>
               )}
             </h2>
-            <span className="font-sans text-[10px] tracking-[0.35em] uppercase text-zinc-500">
-              {archivePool.length} {archivePool.length === 1 ? "Story" : "Stories"}
+            <span className="font-sans text-[10px] tracking-[0.3em] uppercase text-zinc-400 tabular-nums">
+              {totalPages > 1
+                ? `Showing ${startIndex + 1}–${endIndex} of ${archivePool.length} · Page ${currentPage} of ${totalPages}`
+                : `${archivePool.length} ${archivePool.length === 1 ? "Story" : "Stories"}`}
             </span>
           </div>
 
@@ -189,7 +272,7 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
               </p>
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => handleSearchChange("")}
                 className="font-sans text-[10px] tracking-[0.35em] uppercase text-white underline underline-offset-4 hover:text-zinc-300 cursor-pointer py-2"
               >
                 Show All Stories
@@ -207,10 +290,9 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
                 return (
                   <motion.article
                     key={project._id}
-                    initial={shouldReduceMotion ? false : { opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, delay: Math.min((i % 2) * 0.06, 0.12) }}
-                    viewport={{ once: true, margin: "-60px" }}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: Math.min((i % 2) * 0.05, 0.1) }}
                     className="flex flex-col gap-5 border-b border-white/10 pb-10"
                   >
                     <Link
@@ -265,16 +347,72 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
             </div>
           )}
 
-          {hasMoreArchive && (
-            <div className="flex justify-center pt-4">
-              <button
-                type="button"
-                onClick={() => setVisibleArchiveCount((c) => c + ARCHIVE_PAGE_SIZE)}
-                className="border border-white/25 px-9 py-4 min-h-[48px] text-white font-sans text-[11px] tracking-[0.3em] uppercase hover:bg-white hover:text-black transition-colors duration-200 cursor-pointer"
-              >
-                Load More Stories ({archivePool.length - visibleArchiveCount} Remaining)
-              </button>
-            </div>
+          {/* Numbered Editorial Pagination Bar */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="Healing Projects pagination"
+              className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4"
+            >
+              <span className="font-mono text-[11px] tracking-widest uppercase text-zinc-500 tabular-nums">
+                Page {currentPage} of {totalPages}
+              </span>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  aria-label="Previous page"
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] border border-white/15 bg-white/[0.03] text-white hover:border-white hover:bg-white hover:text-black disabled:opacity-30 disabled:pointer-events-none font-sans text-[10px] tracking-[0.25em] uppercase transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                >
+                  <ChevronLeft size={14} />
+                  <span className="hidden sm:inline">Prev</span>
+                </button>
+
+                {paginationItems.map((item) => {
+                  if (item === "ellipsis-left" || item === "ellipsis-right") {
+                    return (
+                      <span
+                        key={item}
+                        aria-hidden="true"
+                        className="w-9 h-11 inline-flex items-center justify-center font-mono text-xs text-zinc-500"
+                      >
+                        &hellip;
+                      </span>
+                    );
+                  }
+
+                  const isCurrent = item === currentPage;
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => handlePageChange(item)}
+                      aria-label={`Page ${item}`}
+                      aria-current={isCurrent ? "page" : undefined}
+                      className={`min-w-[44px] min-h-[44px] px-3 border font-mono text-xs tabular-nums transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+                        isCurrent
+                          ? "bg-white text-black border-white font-bold"
+                          : "bg-white/[0.03] text-white/75 border-white/15 hover:border-white/50 hover:text-white"
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  aria-label="Next page"
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] border border-white/15 bg-white/[0.03] text-white hover:border-white hover:bg-white hover:text-black disabled:opacity-30 disabled:pointer-events-none font-sans text-[10px] tracking-[0.25em] uppercase transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </nav>
           )}
         </section>
       )}
