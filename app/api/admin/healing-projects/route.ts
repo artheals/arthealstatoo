@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth/requireStaff";
 import { validateImageFile } from "@/lib/upload";
+import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
 import type { Database } from "@/types/supabase";
 
 export async function POST(req: Request) {
@@ -18,11 +19,21 @@ export async function POST(req: Request) {
       if (!id) {
         return NextResponse.json({ error: "Missing ID" }, { status: 400 });
       }
+      const { data: existing } = await supabaseAdmin
+        .from("healing_projects")
+        .select("cover_image_url")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin
         .from("healing_projects")
         .delete()
         .eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (existing?.cover_image_url) {
+        await deleteSupabaseStorageUrl(existing.cover_image_url);
+      }
 
       revalidatePath("/healing-projects");
       revalidatePath("/");
@@ -105,11 +116,21 @@ export async function POST(req: Request) {
         record.slug = `${slug}-${Date.now().toString(36)}`;
       }
 
+      const { data: existingProj } = await supabaseAdmin
+        .from("healing_projects")
+        .select("cover_image_url")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin
         .from("healing_projects")
         .update(record)
         .eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (coverImageUrl && existingProj?.cover_image_url && existingProj.cover_image_url !== coverImageUrl) {
+        await deleteSupabaseStorageUrl(existingProj.cover_image_url);
+      }
 
       revalidatePath("/healing-projects");
       revalidatePath("/");

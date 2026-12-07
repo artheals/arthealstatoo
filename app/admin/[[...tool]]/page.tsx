@@ -26,7 +26,6 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
-  Tag,
   X,
   Edit2,
   Edit3,
@@ -61,7 +60,7 @@ import {
 } from "@/lib/supabase/queries";
 import { supabase } from "@/lib/supabase/client";
 import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/ConfirmationModal";
-import CustomSelect from "@/components/ui/CustomSelect";
+import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import EditArtistModal from "@/components/ui/EditArtistModal";
 import EditAftercareModal from "@/components/ui/EditAftercareModal";
 import EditHealingProjectModal from "@/components/ui/EditHealingProjectModal";
@@ -153,10 +152,8 @@ export default function CustomAdminDashboard() {
     googleMapsUrl: "https://www.google.com/maps/place/Art+Heals.+Tattoo+and+Gallery/",
   });
 
+  const [siteMediaSettings, setSiteMediaSettings] = useState<SiteSettings | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
-  const [newCatInput, setNewCatInput] = useState("");
-  const [isCreatingInlineTag, setIsCreatingInlineTag] = useState(false);
-  const [inlineTagInput, setInlineTagInput] = useState("");
 
   const [artworks, setArtworks] = useState<Artwork[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -172,13 +169,6 @@ export default function CustomAdminDashboard() {
   const [newBlockedDateInput, setNewBlockedDateInput] = useState("");
   const [isUpdatingBooking, setIsUpdatingBooking] = useState<string | null>(null);
   const [expandedImage, setExpandedImage] = useState<string | null>(null);
-
-  // Form State for Adding Artwork
-  const [newArtTitle, setNewArtTitle] = useState("");
-  const [newArtCategory, setNewArtCategory] = useState("");
-  const [newArtFeatured, setNewArtFeatured] = useState(false);
-  const [newArtDescription, setNewArtDescription] = useState("");
-  const [selectedArtFile, setSelectedArtFile] = useState<File | null>(null);
 
   // Form State for Adding Artist
   const [newArtistName, setNewArtistName] = useState("");
@@ -235,7 +225,6 @@ export default function CustomAdminDashboard() {
   // Loading & Toast States
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isSavingCategories, setIsSavingCategories] = useState(false);
-  const [isUploadingArt, setIsUploadingArt] = useState(false);
   const [isUploadingArtist, setIsUploadingArtist] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [settingsSavedFlash, setSettingsSavedFlash] = useState(false);
@@ -327,6 +316,7 @@ export default function CustomAdminDashboard() {
       ]);
 
       if (siteData) {
+        setSiteMediaSettings(siteData);
         setSettings((prev) => ({
           ...prev,
           studioName: siteData.studioName || prev.studioName,
@@ -504,54 +494,30 @@ export default function CustomAdminDashboard() {
     }
   };
 
-  // 2. Category Management Helpers (Unified in Portfolio)
-  const handleAddCategory = async () => {
-    if (!newCatInput.trim()) return;
-    const name = newCatInput.trim();
-    if (categories.includes(name)) {
-      showToast("This style tag already exists");
+  // 2. Media & Gallery Category / Artwork / Site Visual Helpers
+  const handleRemoveCategory = (index: number, usageCount: number) => {
+    const targetTag = categories[index];
+    if (usageCount > 0) {
+      showToast(
+        `Cannot remove "${targetTag}" while ${usageCount} artwork${usageCount === 1 ? "" : "s"} use it — edit those artworks first.`
+      );
       return;
     }
-    const updated = [...categories, name];
-    setCategories(updated);
-    setNewCatInput("");
-    await saveCategoriesToBackend(updated);
-  };
-
-  const handleRemoveCategory = (index: number) => {
-    const targetTag = categories[index];
     setConfirmModal({
       isOpen: true,
-      title: "Remove Style Tag",
-      message: `Are you sure you want to remove the "${targetTag}" style tag?`,
+      title: "Remove Style Tab",
+      message: `Are you sure you want to remove the "${targetTag}" style tab from the Gallery Sub-Header?`,
       onConfirm: async () => {
         setConfirmModal((prev) => ({ ...prev, isOpen: false }));
         const updated = categories.filter((_, i) => i !== index);
         setCategories(updated);
-        if (newArtCategory === targetTag) {
-          setNewArtCategory("");
-        }
         await saveCategoriesToBackend(updated);
       },
     });
   };
 
-  // Inline Quick-Tag Creation (while uploading photo)
-  const handleCreateInlineTag = async () => {
-    if (!inlineTagInput.trim()) return;
-    const name = inlineTagInput.trim();
-    if (!categories.includes(name)) {
-      const updated = [...categories, name];
-      setCategories(updated);
-      await saveCategoriesToBackend(updated);
-    }
-    setNewArtCategory(name); // Automatically select it for the photo!
-    setInlineTagInput("");
-    setIsCreatingInlineTag(false);
-    showToast(`Created & selected style tag "${name}"`);
-  };
-
   const saveCategoriesToBackend = async (list: string[]) => {
+    setCategories(list);
     setIsSavingCategories(true);
     try {
       const res = await fetch("/api/admin/categories", {
@@ -559,11 +525,18 @@ export default function CustomAdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ categoriesList: list }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        showToast("Style categories updated in Supabase!");
+        if (Array.isArray(data?.skippedInUse) && data.skippedInUse.length > 0) {
+          showToast(
+            `Kept "${data.skippedInUse.join(", ")}" because artworks still use it.`
+          );
+          await loadData();
+        } else {
+          showToast("Gallery style tabs updated!");
+        }
       } else {
-        const err = await res.json().catch(() => null);
-        showToast(err?.error || "Failed to save categories");
+        showToast(data?.error || "Failed to save categories");
         await loadData();
       }
     } catch {
@@ -574,42 +547,74 @@ export default function CustomAdminDashboard() {
     }
   };
 
-  // 3. Upload Artwork
-  const handleUploadArtwork = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newArtTitle) return;
-    setIsUploadingArt(true);
-
+  const handleRenameCategory = async (oldTitle: string, newTitle: string) => {
+    setIsSavingCategories(true);
     try {
-      const fd = new FormData();
-      fd.append("title", newArtTitle);
-      fd.append("style", newArtCategory);
-      fd.append("featured", String(newArtFeatured));
-      fd.append("description", newArtDescription);
-      if (selectedArtFile) fd.append("image", selectedArtFile);
-
-      const res = await fetch("/api/admin/artwork", {
+      const res = await fetch("/api/admin/categories", {
         method: "POST",
-        body: fd,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rename", oldTitle, newTitle }),
       });
-
-      if (res.ok) {
-        showToast("Tattoo Artwork uploaded to Supabase!");
-        setNewArtTitle("");
-        setNewArtCategory("");
-        setNewArtFeatured(false);
-        setNewArtDescription("");
-        setSelectedArtFile(null);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        showToast(`Renamed "${oldTitle}" to "${newTitle}"!`);
         await loadData();
       } else {
-        const err = await res.json().catch(() => null);
-        showToast(err?.error || "Failed to upload artwork");
+        showToast(data?.error || "Failed to rename style tab");
       }
     } catch {
-      showToast("Error uploading artwork");
+      showToast("Error renaming style tab");
     } finally {
-      setIsUploadingArt(false);
+      setIsSavingCategories(false);
     }
+  };
+
+  const handleToggleFeaturedArtwork = async (item: Artwork) => {
+    const nextFeatured = !item.featured;
+    setArtworks((prev) =>
+      prev.map((a) => (a._id === item._id ? { ...a, featured: nextFeatured } : a))
+    );
+    try {
+      const fd = new FormData();
+      fd.append("action", "toggle_featured");
+      fd.append("id", item._id);
+      fd.append("featured", String(nextFeatured));
+      const res = await fetch("/api/admin/artwork", { method: "POST", body: fd });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        showToast(
+          nextFeatured
+            ? `"${item.title}" featured on Homepage!`
+            : `"${item.title}" removed from Homepage Selected Works.`
+        );
+      } else {
+        showToast(data?.error || "Failed to update featured status");
+        await loadData();
+      }
+    } catch {
+      showToast("Error updating featured status");
+      await loadData();
+    }
+  };
+
+  const handleSiteMediaUpdated = (
+    slot: "hero" | "editorial" | "studioHome" | "studioInterior" | "studioWorkstation",
+    nextUrl: string,
+    message: string
+  ) => {
+    const fieldMap: Record<
+      "hero" | "editorial" | "studioHome" | "studioInterior" | "studioWorkstation",
+      keyof SiteSettings
+    > = {
+      hero: "hero_image_url",
+      editorial: "editorial_image_url",
+      studioHome: "studio_image_url",
+      studioInterior: "studio_page_interior_image_url",
+      studioWorkstation: "studio_page_workstation_image_url",
+    };
+    const field = fieldMap[slot];
+    setSiteMediaSettings((prev) => ({ ...(prev || {}), [field]: nextUrl }));
+    showToast(message);
   };
 
   // 4. Delete Artwork
@@ -1459,7 +1464,7 @@ export default function CustomAdminDashboard() {
         { id: "analytics" as const, label: "Analytics & Leaderboard", icon: Trophy },
         { id: "bookings" as const, label: "Bookings Engine", icon: CalendarCheck, badge: totalActionableCount },
         ...(isAdmin ? [{ id: "staff" as const, label: "Staff & Team", icon: ShieldCheck, badge: activeStaff.length }] : []),
-        { id: "portfolio" as const, label: "Tattoo Portfolio", icon: ImageIcon, badge: artworks.length },
+        { id: "portfolio" as const, label: "Media & Gallery", icon: ImageIcon, badge: artworks.length },
         { id: "artists" as const, label: "The Masters", icon: Users, badge: artists.length },
         { id: "aftercare" as const, label: "Aftercare", icon: HeartHandshake, badge: aftercareList.length },
         { id: "healingProjects" as const, label: "Healing Projects", icon: BookOpen, badge: healingProjects.length },
@@ -1918,7 +1923,7 @@ export default function CustomAdminDashboard() {
                     onClick={() => setActiveTab("portfolio")}
                     className="bg-white/10 text-white px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase hover:bg-white/20 transition-colors flex items-center gap-2 cursor-pointer"
                   >
-                    <Plus size={16} /> Upload New Tattoo & Manage Styles
+                    <ImageIcon size={16} /> Open Media &amp; Gallery
                   </button>
                   <button
                     onClick={() => setActiveTab("artists")}
@@ -2979,217 +2984,40 @@ export default function CustomAdminDashboard() {
             </motion.div>
           )}
 
-          {/* TAB 3: TATTOO PORTFOLIO & UNIFIED STYLE TAGS */}
+          {/* TAB 3: MEDIA & GALLERY HUB (PORTFOLIO GALLERY + SITE VISUALS) */}
           {activeTab === "portfolio" && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-12">
-              <div className="flex flex-col gap-2">
-                <h1 className="text-3xl md:text-5xl font-serif">Tattoo Portfolio <span className="italic">& Styles.</span></h1>
-                <p className="text-white/50 font-sans text-sm font-light">Upload new tattoo photos, create or assign style categories, and manage the gallery.</p>
-              </div>
-
-              {/* 🏷️ UNIFIED ACTIVE STYLE TAGS BAR */}
-              <div className="bg-white/[0.03] border border-white/10 p-6 rounded-2xl flex flex-col gap-4">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <Tag size={16} className="text-white/60" />
-                    <span className="font-sans text-xs uppercase tracking-widest font-bold">Active Style Filter Tags ({categories.length})</span>
-                  </div>
-                  <span className="font-sans text-[10px] text-white/30">Click ✕ on any tag to delete</span>
-                </div>
-
-                {/* Tags Pill Cloud */}
-                <div className="flex flex-wrap gap-2.5 items-center">
-                  {categories.map((cat, i) => (
-                    <div
-                      key={i}
-                      className="group bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 pl-3.5 pr-2 py-2 rounded-full flex items-center gap-2 transition-all"
-                    >
-                      <span className="font-sans text-xs text-white/90">{cat}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCategory(i)}
-                        className="text-white/30 hover:text-rose-400 p-1 rounded-full transition-colors cursor-pointer"
-                        title="Delete this style tag"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
-
-                  {/* Quick Add Tag Inline */}
-                  <div className="flex items-center gap-2 ml-1">
-                    <input
-                      type="text"
-                      placeholder="+ New Style Tag..."
-                      value={newCatInput}
-                      onChange={(e) => setNewCatInput(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && handleAddCategory()}
-                      className="bg-black/60 border border-white/15 rounded-full px-4 py-2 font-sans text-xs outline-none focus:border-white/50 text-white placeholder:text-white/30 w-44 transition-colors"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddCategory}
-                      disabled={isSavingCategories || !newCatInput.trim()}
-                      className="bg-white text-black p-2 rounded-full hover:bg-zinc-200 transition-colors disabled:opacity-30 cursor-pointer"
-                      title="Add Style Tag"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 📸 UPLOAD TATTOO FORM (WITH INLINE PICK OR CREATE TAG) */}
-              <form onSubmit={handleUploadArtwork} className="bg-white/5 border border-white/10 p-8 md:p-10 rounded-2xl flex flex-col gap-8 max-w-3xl">
-                <h3 className="font-serif text-2xl flex items-center gap-3">
-                  <Upload size={20} /> Upload New Tattoo Artwork
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="flex flex-col gap-3">
-                    <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Artwork Title</label>
-                    <input
-                      required
-                      type="text"
-                      placeholder="e.g. Dragon Realism Sleeve"
-                      value={newArtTitle}
-                      onChange={(e) => setNewArtTitle(e.target.value)}
-                      className="bg-black/60 border border-white/10 rounded-xl px-5 py-4 font-sans text-sm outline-none focus:border-white/40 transition-colors"
-                    />
-                  </div>
-
-                  {/* STYLE CATEGORY SELECTOR / CREATE INLINE */}
-                  <div className="flex flex-col gap-3">
-                    <div className="flex justify-between items-center">
-                      <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Style Category / Tag</label>
-                      <button
-                        type="button"
-                        onClick={() => setIsCreatingInlineTag(!isCreatingInlineTag)}
-                        className="text-[10px] font-sans tracking-widest uppercase text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        {isCreatingInlineTag ? <X size={12} /> : <Plus size={12} />}
-                        <span>{isCreatingInlineTag ? "Select Existing Tag" : "+ Create New Tag"}</span>
-                      </button>
-                    </div>
-
-                    {isCreatingInlineTag ? (
-                      /* Inline Tag Creator Mode */
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          autoFocus
-                          placeholder="Type new style (e.g. Surrealism)..."
-                          value={inlineTagInput}
-                          onChange={(e) => setInlineTagInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              handleCreateInlineTag();
-                            }
-                          }}
-                          className="flex-1 bg-black/80 border border-emerald-500/40 rounded-xl px-4 py-3.5 font-sans text-sm outline-none focus:border-emerald-400 transition-colors text-white placeholder:text-white/30"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleCreateInlineTag}
-                          disabled={!inlineTagInput.trim()}
-                          className="bg-emerald-400 text-black px-4 py-3.5 rounded-xl font-sans text-xs font-bold uppercase tracking-wider hover:bg-emerald-300 transition-colors cursor-pointer disabled:opacity-40"
-                        >
-                          Add & Pick
-                        </button>
-                      </div>
-                    ) : (
-                      /* Standard Tag Dropdown Selector */
-                      <CustomSelect
-                        value={newArtCategory}
-                        onChange={(val) => {
-                          if (val === "__create_new__") {
-                            setIsCreatingInlineTag(true);
-                          } else {
-                            setNewArtCategory(val);
-                          }
-                        }}
-                        placeholder="Select Existing Tag..."
-                        options={[
-                          ...categories.map((c) => ({ value: c, label: c })),
-                          { value: "__create_new__", label: "+ Create New Tag..." },
-                        ]}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Tattoo Image File</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setSelectedArtFile(e.target.files?.[0] || null)}
-                    className="bg-black/60 border border-white/10 rounded-xl p-4 font-sans text-xs text-white/60 file:bg-white file:text-black file:border-0 file:px-4 file:py-2 file:rounded-lg file:font-sans file:text-xs file:font-bold file:uppercase file:mr-4 hover:file:bg-zinc-200 cursor-pointer"
-                  />
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    id="feat"
-                    checked={newArtFeatured}
-                    onChange={(e) => setNewArtFeatured(e.target.checked)}
-                    className="w-4 h-4 accent-white rounded cursor-pointer"
-                  />
-                  <label htmlFor="feat" className="font-sans text-xs text-white/80 cursor-pointer">
-                    Feature on Homepage? (Shows on top selected works grid)
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isUploadingArt || !newArtTitle}
-                  className="bg-white text-black px-8 py-5 rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-zinc-200 transition-colors flex items-center justify-center gap-3 self-start cursor-pointer disabled:opacity-40"
-                >
-                  {isUploadingArt ? <RefreshCw size={16} className="animate-spin" /> : <Upload size={16} />}
-                  <span>Upload Tattoo Photo</span>
-                </button>
-              </form>
-
-              {/* Published Artwork Grid */}
-              <div className="flex flex-col gap-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="font-serif text-2xl">Published Portfolio Grid ({artworks.length})</h3>
-                  <span className="font-sans text-xs text-white/40">Syncs live with /gallery and homepage</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                  {artworks.map((item) => {
-                    const imgSrc = imageUrl(item.image_url || item.image, 500);
-                    return (
-                      <div key={item._id} className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden flex flex-col group">
-                        <div className="relative aspect-[3/4] overflow-hidden bg-black">
-                          <Image src={imgSrc} alt={item.title} fill className="object-cover group-hover:scale-105 transition-transform duration-700" />
-                          {item.featured && (
-                            <span className="absolute top-3 right-3 bg-white text-black px-3 py-1 rounded-full font-sans text-[8px] font-bold tracking-widest uppercase">
-                              Featured
-                            </span>
-                          )}
-                        </div>
-                        <div className="p-5 flex justify-between items-center">
-                          <div className="flex flex-col gap-1">
-                            <span className="font-serif text-lg font-light">{item.title}</span>
-                            <span className="font-sans text-[10px] text-white/40 uppercase tracking-widest">{item.categoryRef?.title || item.style || "Tattoo"}</span>
-                          </div>
-                          <button
-                            onClick={() => handleDeleteArtwork(item._id)}
-                            className="text-white/30 hover:text-red-400 transition-colors p-2 cursor-pointer"
-                            title="Delete artwork"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </motion.div>
+            <MediaGalleryHub
+              isAdmin={isAdmin}
+              artworks={artworks}
+              categories={categories}
+              artists={artists}
+              siteSettings={siteMediaSettings}
+              isSavingCategories={isSavingCategories}
+              onSaveCategories={saveCategoriesToBackend}
+              onRenameCategory={handleRenameCategory}
+              onRequestRemoveCategory={handleRemoveCategory}
+              onDeleteArtwork={handleDeleteArtwork}
+              onToggleFeatured={handleToggleFeaturedArtwork}
+              onRefresh={async (msg) => {
+                showToast(msg);
+                await loadData();
+              }}
+              onSiteMediaUpdated={handleSiteMediaUpdated}
+              onRequestConfirm={({ title, message, confirmText, onConfirm }) => {
+                setConfirmModal({
+                  isOpen: true,
+                  title,
+                  message,
+                  confirmText,
+                  variant: "default",
+                  onConfirm: async () => {
+                    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+                    await onConfirm();
+                  },
+                });
+              }}
+              onToast={showToast}
+            />
           )}
 
           {/* TAB 4: THE MASTERS / ARTISTS */}

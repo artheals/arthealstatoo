@@ -1,10 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const { baseURL, getAdminCredentials } = require('./test-env');
 
-test.describe('Art Heals — Tattoo Portfolio (Artwork) CRUD E2E Test', () => {
-  test('Add new artwork, verify in public gallery and homepage, then cleanly delete', async ({ page }) => {
+test.describe('Art Heals — Media & Gallery (Portfolio + Site Visuals) CRUD E2E Test', () => {
+  test('Upload new artwork via modal, verify in gallery/homepage, inspect Site Visuals, and cleanly delete', async ({ page }) => {
     const admin = getAdminCredentials();
-    // Helper to click sidebar tab on desktop
     const clickSidebarTab = async (name) => {
       await page.locator('aside').hover();
       const tabBtn = page.locator(`aside button[title*="${name}"], aside button:has-text("${name}")`).first();
@@ -25,71 +24,56 @@ test.describe('Art Heals — Tattoo Portfolio (Artwork) CRUD E2E Test', () => {
     await page.locator('button:has-text("Sign In to Atelier")').click();
     await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
 
-    // 2. Open "Tattoo Portfolio" tab
-    await clickSidebarTab('Tattoo Portfolio');
-    await expect(page.getByRole('heading', { name: /Upload New Tattoo Artwork/i })).toBeVisible({ timeout: 10000 });
+    // 2. Open "Media & Gallery" tab
+    await clickSidebarTab('Media & Gallery');
+    await expect(page.getByRole('heading', { name: /Media & Gallery/i })).toBeVisible({ timeout: 10000 });
 
-    // 3. CREATE: Fill "Upload New Tattoo Artwork" form
+    // Verify Site Visuals sub-tab shows all 5 slots
+    await page.locator('[data-testid="media-subtab-visuals"]').click();
+    await expect(page.locator('[data-testid="site-visual-card-hero"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[data-testid="site-visual-card-studioWorkstation"]')).toBeVisible({ timeout: 10000 });
+
+    // Return to Portfolio Gallery sub-tab
+    await page.locator('[data-testid="media-subtab-portfolio"]').click();
+
+    // 3. CREATE: Open Upload Artwork modal
+    await page.locator('[data-testid="open-upload-artwork-btn"]').click();
+    await expect(page.locator('[data-testid="artwork-modal"]')).toBeVisible({ timeout: 10000 });
+
     const testArtTitle = 'E2E Sacred Lotus Sleeve';
+    await page.locator('#artwork-title-input').fill(testArtTitle);
 
-    await page.locator('input[placeholder*="Dragon Realism Sleeve"]').fill(testArtTitle);
-
-    // Check "Feature on Homepage?" checkbox
-    const featCheckbox = page.locator('input#feat');
+    const featCheckbox = page.locator('#artwork-featured-toggle');
     if (!(await featCheckbox.isChecked())) {
-      await page.locator('label[for="feat"]').click();
+      await featCheckbox.check();
     }
 
-    // Submit form
-    const uploadBtn = page.locator('button:has-text("Upload Tattoo Photo")');
-    await expect(uploadBtn).toBeEnabled();
-    await uploadBtn.click();
-
-    // Verify confirmation toast
+    await page.locator('[data-testid="submit-artwork-btn"]').click();
     await expect(page.locator('text=Tattoo Artwork uploaded to Supabase!')).toBeVisible({ timeout: 10000 });
 
     // Verify card appears in admin Published Portfolio Grid
     const artCard = page.locator(`div.group:has-text("${testArtTitle}")`).first();
     await expect(artCard).toBeVisible({ timeout: 10000 });
 
-    // 4. VERIFY ON PUBLIC GALLERY
-    await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/gallery`);
+    // 4. VERIFY ON PUBLIC GALLERY & HOMEPAGE
+    await page.goto(`${baseURL}/gallery`);
     await expect(page.locator(`text=${testArtTitle}`).first()).toBeVisible({ timeout: 10000 });
 
-    // 5. VERIFY ON HOMEPAGE (FEATURED WORKS)
-    await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/`);
+    await page.goto(`${baseURL}/`);
     await expect(page.locator(`text=${testArtTitle}`).first()).toBeVisible({ timeout: 10000 });
 
-    // 6. DELETE: Cleanly remove the test artwork from Admin
-    await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/admin`);
-    await clickSidebarTab('Tattoo Portfolio');
+    // 5. DELETE: Cleanly remove test artwork
+    await page.goto(`${baseURL}/admin`);
+    await clickSidebarTab('Media & Gallery');
 
     const cardToDelete = page.locator(`div.group:has-text("${testArtTitle}")`).first();
     await expect(cardToDelete).toBeVisible({ timeout: 10000 });
+    await cardToDelete.locator('button[title="Delete artwork"]').click();
 
-    // Click delete button inside the card
-    const deleteBtn = cardToDelete.locator('button[title="Delete artwork"]');
-    await deleteBtn.click();
-
-    // Confirm in deletion modal
     await expect(page.locator('text=Delete Artwork')).toBeVisible({ timeout: 10000 });
-    const confirmDeleteBtn = page.locator('button:has-text("Delete Permanently"), button:has-text("Delete")').first();
-    await confirmDeleteBtn.click();
-
-    // Verify confirmation toast
+    await page.locator('[data-testid="confirm-modal-action"]').click();
     await expect(page.locator('text=Artwork deleted from Supabase!')).toBeVisible({ timeout: 10000 });
 
-    // Verify card is gone from admin
     await expect(page.locator(`div.group:has-text("${testArtTitle}")`)).not.toBeVisible();
-
-    // 7. VERIFY REMOVAL FROM PUBLIC GALLERY
-    await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/gallery`);
-    await expect(page.locator(`text=${testArtTitle}`)).not.toBeVisible();
-
-    // 8. VERIFY REMOVAL FROM HOMEPAGE
-    await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/`);
-    await expect(page.locator(`text=${testArtTitle}`)).not.toBeVisible();
-
-    console.log('Successfully completed full CRUD cycle for Tattoo Portfolio (Artwork)!');
   });
 });

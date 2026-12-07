@@ -140,6 +140,8 @@ interface ArtworkRelationRow {
   id: string;
   title: string;
   style: string | null;
+  category_id?: string | null;
+  artist_id?: string | null;
   image_url: string;
   featured?: boolean;
   description: string | null;
@@ -161,6 +163,8 @@ export async function getAllArtwork(_useCdn?: boolean): Promise<Artwork[]> {
         id,
         title,
         style,
+        category_id,
+        artist_id,
         image_url,
         featured,
         description,
@@ -181,6 +185,8 @@ export async function getAllArtwork(_useCdn?: boolean): Promise<Artwork[]> {
         _id: item.id,
         title: item.title,
         style: item.style ?? undefined,
+        category_id: item.category_id ?? undefined,
+        artist_id: item.artist_id ?? undefined,
         image: item.image_url,
         image_url: item.image_url,
         description: item.description ?? undefined,
@@ -204,6 +210,8 @@ export async function getFeaturedArtwork(_useCdn?: boolean): Promise<Artwork[]> 
         id,
         title,
         style,
+        category_id,
+        artist_id,
         image_url,
         description,
         categories ( title ),
@@ -224,9 +232,12 @@ export async function getFeaturedArtwork(_useCdn?: boolean): Promise<Artwork[]> 
         _id: item.id,
         title: item.title,
         style: item.style ?? undefined,
+        category_id: item.category_id ?? undefined,
+        artist_id: item.artist_id ?? undefined,
         image: item.image_url,
         image_url: item.image_url,
         description: item.description ?? undefined,
+        featured: true,
         categoryRef: cat?.title ? { title: cat.title } : undefined,
         artist: art?.name ? { name: art.name } : undefined,
       };

@@ -8,7 +8,75 @@ export async function POST(req: Request) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = (await req.json()) as { categoriesList?: unknown };
+    const body = (await req.json()) as {
+      action?: string;
+      oldTitle?: unknown;
+      newTitle?: unknown;
+      categoriesList?: unknown;
+    };
+
+    if (body.action === "rename") {
+      const oldTitle = typeof body.oldTitle === "string" ? body.oldTitle.trim() : "";
+      const newTitle = typeof body.newTitle === "string" ? body.newTitle.trim() : "";
+
+      if (!oldTitle || !newTitle) {
+        return NextResponse.json(
+          { error: "Both current and new category names are required." },
+          { status: 400 }
+        );
+      }
+
+      if (oldTitle.toLowerCase() === newTitle.toLowerCase()) {
+        return NextResponse.json({ success: true });
+      }
+
+      const { data: targetCat, error: findErr } = await supabaseAdmin
+        .from("categories")
+        .select("id, title")
+        .ilike("title", oldTitle)
+        .limit(1)
+        .maybeSingle();
+
+      if (findErr) throw new Error(findErr.message);
+      if (!targetCat) {
+        return NextResponse.json(
+          { error: `Style category "${oldTitle}" was not found.` },
+          { status: 404 }
+        );
+      }
+
+      const { data: conflict } = await supabaseAdmin
+        .from("categories")
+        .select("id")
+        .ilike("title", newTitle)
+        .neq("id", targetCat.id)
+        .limit(1)
+        .maybeSingle();
+
+      if (conflict) {
+        return NextResponse.json(
+          { error: `Style category "${newTitle}" already exists.` },
+          { status: 409 }
+        );
+      }
+
+      const { error: updErr } = await supabaseAdmin
+        .from("categories")
+        .update({ title: newTitle })
+        .eq("id", targetCat.id);
+      if (updErr) throw new Error(updErr.message);
+
+      // Keep artworks.style text in sync with renamed category
+      await supabaseAdmin
+        .from("artworks")
+        .update({ style: newTitle })
+        .eq("category_id", targetCat.id);
+
+      revalidatePath("/gallery");
+      revalidatePath("/");
+      return NextResponse.json({ success: true });
+    }
+
     const { categoriesList } = body;
 
     if (!Array.isArray(categoriesList)) {

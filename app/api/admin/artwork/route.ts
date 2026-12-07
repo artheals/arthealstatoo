@@ -3,6 +3,22 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth/requireStaff";
 import { validateImageFile } from "@/lib/upload";
+import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
+import type { Database } from "@/types/supabase";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveCategoryId(style: string): Promise<string | null> {
+  if (!style) return null;
+  const { data: cat } = await supabaseAdmin
+    .from("categories")
+    .select("id")
+    .ilike("title", style)
+    .limit(1)
+    .maybeSingle();
+  return cat?.id ?? null;
+}
 
 export async function POST(req: Request) {
   const auth = await requireStaff(["admin", "manager"]);
@@ -16,32 +32,62 @@ export async function POST(req: Request) {
       const id = ((formData.get("id") as string) || "").trim();
       if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
 
+      const { data: existing } = await supabaseAdmin
+        .from("artworks")
+        .select("image_url")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin.from("artworks").delete().eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (existing?.image_url) {
+        await deleteSupabaseStorageUrl(existing.image_url);
+      }
 
       revalidatePath("/gallery");
       revalidatePath("/");
       return NextResponse.json({ success: true });
     }
 
+    if (action === "toggle_featured") {
+      const id = ((formData.get("id") as string) || "").trim();
+      const featured = formData.get("featured") === "true";
+      if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
+
+      const { error } = await supabaseAdmin
+        .from("artworks")
+        .update({ featured })
+        .eq("id", id);
+      if (error) throw new Error(error.message);
+
+      revalidatePath("/gallery");
+      revalidatePath("/");
+      return NextResponse.json({ success: true, id, featured });
+    }
+
     const title = ((formData.get("title") as string) || "").trim();
     const style = ((formData.get("style") as string) || "").trim();
     const featured = formData.get("featured") === "true";
     const description = ((formData.get("description") as string) || "").trim();
+    const rawArtistId = ((formData.get("artistId") as string) || "").trim();
+    const artistId = rawArtistId && UUID_REGEX.test(rawArtistId) ? rawArtistId : null;
     const file = formData.get("image") as File | null;
 
     if (!title) {
       return NextResponse.json({ error: "Artwork title is required" }, { status: 400 });
     }
 
-    let imageUrl = "/images/selected-works/heart.png";
+    let uploadedUrl: string | undefined;
 
     if (file && file.size > 0) {
       const validated = await validateImageFile(file);
       if (!validated.ok) {
         return NextResponse.json({ error: validated.error }, { status: 400 });
       }
-      const fileName = `artwork-${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${validated.data.extension}`;
+      const fileName = `artwork-${Date.now()}-${Math.random()
+        .toString(36)
+        .substring(2, 7)}.${validated.data.extension}`;
 
       const { error: uploadError } = await supabaseAdmin.storage
         .from("artworks")
@@ -60,27 +106,53 @@ export async function POST(req: Request) {
       const { data: urlData } = supabaseAdmin.storage
         .from("artworks")
         .getPublicUrl(fileName);
-      imageUrl = urlData.publicUrl;
+      uploadedUrl = urlData.publicUrl;
     }
 
-    let categoryId: string | null = null;
-    if (style) {
-      const { data: cat } = await supabaseAdmin
-        .from("categories")
-        .select("id")
-        .ilike("title", style)
-        .limit(1)
+    const categoryId = await resolveCategoryId(style);
+    const slug =
+      title
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, "")
+        .replace(/\s+/g, "-") || `artwork-${Date.now().toString(36)}`;
+
+    if (action === "update") {
+      const id = ((formData.get("id") as string) || "").trim();
+      if (!id) return NextResponse.json({ error: "Missing artwork ID" }, { status: 400 });
+
+      const { data: existing } = await supabaseAdmin
+        .from("artworks")
+        .select("image_url")
+        .eq("id", id)
         .maybeSingle();
 
-      if (cat) {
-        categoryId = cat.id;
+      const updateRecord: Database["public"]["Tables"]["artworks"]["Update"] = {
+        title,
+        slug,
+        style: style || null,
+        category_id: categoryId,
+        artist_id: artistId,
+        featured,
+        description,
+        ...(uploadedUrl ? { image_url: uploadedUrl } : {}),
+      };
+
+      const { error } = await supabaseAdmin
+        .from("artworks")
+        .update(updateRecord)
+        .eq("id", id);
+      if (error) throw new Error(error.message);
+
+      if (uploadedUrl && existing?.image_url && existing.image_url !== uploadedUrl) {
+        await deleteSupabaseStorageUrl(existing.image_url);
       }
+
+      revalidatePath("/gallery");
+      revalidatePath("/");
+      return NextResponse.json({ success: true, id });
     }
 
-    const slug = title
-      .toLowerCase()
-      .replace(/[^\w\s-]/g, "")
-      .replace(/\s+/g, "-");
+    const imageUrl = uploadedUrl || "/images/selected-works/heart.png";
 
     const { data: created, error } = await supabaseAdmin
       .from("artworks")
@@ -89,6 +161,7 @@ export async function POST(req: Request) {
         slug,
         style: style || null,
         category_id: categoryId,
+        artist_id: artistId,
         image_url: imageUrl,
         featured,
         description,
@@ -96,14 +169,16 @@ export async function POST(req: Request) {
       .select("id")
       .single();
 
-    if (error || !created) throw new Error(error?.message || "Failed to save artwork");
+    if (error || !created) {
+      throw new Error(error?.message || "Failed to save artwork");
+    }
 
     revalidatePath("/gallery");
     revalidatePath("/");
     return NextResponse.json({ success: true, id: created.id });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to process artwork";
-    console.error("Error creating/deleting artwork:", err);
+    console.error("Error creating/updating/deleting artwork:", err);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

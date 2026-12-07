@@ -3,8 +3,9 @@
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useEffect } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
+import { ArrowRight, X, User } from "lucide-react";
 import { imageUrl, type Artwork, type Category } from "@/lib/supabase/queries";
 
 const STATIC_FILTER_OPTIONS = [
@@ -30,8 +31,51 @@ interface GalleryClientProps {
   staticImages: Record<string, string>;
 }
 
-export default function GalleryClient({ artworks, categories, staticImages }: GalleryClientProps) {
+function artworkMatchesCategory(a: Artwork, categoryTitle: string): boolean {
+  if (categoryTitle === "All") return true;
+  const target = categoryTitle.toLowerCase();
+
+  if (a.categoryRef?.title) {
+    const cat = a.categoryRef.title.toLowerCase();
+    return cat === target || cat.includes(target);
+  }
+
+  if (a.style) {
+    const mapped = STYLE_LABELS[a.style]?.toLowerCase() || "";
+    const styleLower = a.style.toLowerCase();
+    return mapped === target || styleLower === target || styleLower.includes(target);
+  }
+
+  return false;
+}
+
+function normalizeArtistName(name: string): string {
+  return name.replace(/^Master\s+/i, "").trim().toLowerCase();
+}
+
+export default function GalleryClient({
+  artworks,
+  categories,
+  staticImages,
+}: GalleryClientProps) {
+  const searchParams = useSearchParams();
+  const initialArtistParam = searchParams.get("artist") || "";
+
   const [activeFilter, setActiveFilter] = useState("All");
+  const [artistSelection, setArtistSelection] = useState<{
+    param: string;
+    value: string;
+  }>({
+    param: initialArtistParam,
+    value: initialArtistParam || "All",
+  });
+  const activeArtist =
+    artistSelection.param === initialArtistParam
+      ? artistSelection.value
+      : initialArtistParam || "All";
+  const setActiveArtist = (value: string) => {
+    setArtistSelection({ param: initialArtistParam, value });
+  };
   const [selectedImage, setSelectedImage] = useState<null | {
     id: string;
     src: string;
@@ -40,73 +84,157 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
     artist?: string;
   }>(null);
 
-  // Dynamic CMS Category Filter Options or Static Defaults
-  const filterOptions =
-    categories.length > 0
-      ? ["All", ...categories.map((c) => c.title)]
-      : STATIC_FILTER_OPTIONS;
-
-  const filtered = artworks.filter((a) => {
-    if (activeFilter === "All") return true;
-
-    // Check CMS dynamic category reference first
-    if (a.categoryRef?.title) {
-      return (
-        a.categoryRef.title.toLowerCase() === activeFilter.toLowerCase() ||
-        a.categoryRef.title.toLowerCase().includes(activeFilter.toLowerCase())
-      );
+  // Distinct artists present in published artworks
+  const artistOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const item of artworks) {
+      const name = item.artist?.name?.trim();
+      if (name) {
+        const key = normalizeArtistName(name);
+        if (!seen.has(key)) seen.set(key, name);
+      }
     }
+    return Array.from(seen.values());
+  }, [artworks]);
 
-    // Fallback to style string
-    if (a.style) {
-      return (
-        STYLE_LABELS[a.style]?.toLowerCase() === activeFilter.toLowerCase() ||
-        a.style.toLowerCase() === activeFilter.toLowerCase() ||
-        a.style.toLowerCase().includes(activeFilter.toLowerCase())
-      );
-    }
+  // Smart Sub-Header Style Tabs: hide 0-photo categories from public visitors so no dead tabs appear
+  const filterOptions = useMemo(() => {
+    const rawOptions =
+      categories.length > 0
+        ? ["All", ...categories.map((c) => c.title)]
+        : STATIC_FILTER_OPTIONS;
 
-    return false;
-  });
+    const nonEmpty = rawOptions.filter(
+      (cat) => cat === "All" || artworks.some((a) => artworkMatchesCategory(a, cat))
+    );
+    return nonEmpty.length > 1 ? nonEmpty : rawOptions;
+  }, [categories, artworks]);
 
-  // Body Scroll Lock during Lightbox
+  const effectiveStyleFilter = filterOptions.includes(activeFilter) ? activeFilter : "All";
+
+  const filtered = useMemo(() => {
+    return artworks.filter((a) => {
+      if (!artworkMatchesCategory(a, effectiveStyleFilter)) return false;
+      if (activeArtist !== "All") {
+        const targetNorm = normalizeArtistName(activeArtist);
+        const itemNorm = normalizeArtistName(a.artist?.name || "");
+        if (!itemNorm || (itemNorm !== targetNorm && !itemNorm.includes(targetNorm))) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [artworks, effectiveStyleFilter, activeArtist]);
+
+  // Body Scroll Lock & Escape Key during Lightbox
   useEffect(() => {
-    if (selectedImage) {
-      const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
-      document.body.style.overflow = "hidden";
-      document.body.style.paddingRight = `${scrollBarWidth}px`;
-      document.documentElement.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-      document.body.style.paddingRight = "0px";
-      document.documentElement.style.overflow = "unset";
-    }
+    if (!selectedImage) return;
+    const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = "hidden";
+    document.body.style.paddingRight = `${scrollBarWidth}px`;
+    document.documentElement.style.overflow = "hidden";
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedImage(null);
+    };
+    window.addEventListener("keydown", handleKey);
+
     return () => {
       document.body.style.overflow = "unset";
       document.body.style.paddingRight = "0px";
       document.documentElement.style.overflow = "unset";
+      window.removeEventListener("keydown", handleKey);
     };
   }, [selectedImage]);
 
   return (
-    <div className="flex flex-col gap-12 pt-28 md:pt-32 pb-24">
-      <h1 className="sr-only">Art Heals Tattoo Gallery & Portfolio</h1>
-      {/* Interactive Sticky Filter Bar */}
-      <div className="sticky top-24 z-30 bg-black/85 backdrop-blur-xl border-y border-white/10 py-5 px-6">
-        <div className="max-w-screen-2xl mx-auto flex items-center justify-center gap-3 md:gap-4 overflow-x-auto no-scrollbar py-1">
-          {filterOptions.map((categoryTitle) => (
-            <button
-              key={categoryTitle}
-              onClick={() => setActiveFilter(categoryTitle)}
-              className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 rounded-full transition-all duration-300 whitespace-nowrap cursor-pointer border ${
-                activeFilter === categoryTitle
-                  ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.2)]"
-                  : "bg-white/5 text-white/50 border-white/10 hover:text-white hover:border-white/30"
-              }`}
-            >
-              {categoryTitle}
-            </button>
-          ))}
+    <div className="flex flex-col gap-10 pt-28 md:pt-36 pb-24">
+      {/* Editorial Gallery Header (Matches /artists, /studio, /aftercare) */}
+      <section className="max-w-screen-xl mx-auto px-6 text-center flex flex-col gap-5">
+        <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-white/40">
+          Portfolio Archive
+        </span>
+        <h1 className="text-5xl md:text-7xl font-serif text-white leading-tight">
+          The <span className="italic">Gallery.</span>
+          <span className="sr-only">Art Heals Tattoo Gallery &amp; Portfolio</span>
+        </h1>
+        <p className="text-white/55 font-sans text-base md:text-lg font-light leading-relaxed max-w-2xl mx-auto">
+          Bespoke pieces crafted at Art Heals Kathmandu. Browse by style or resident artist and tap any work for a closer look.
+        </p>
+      </section>
+
+      {/* Interactive Sticky Sub-Header Filter Bar */}
+      <div className="sticky top-24 z-30 bg-black/85 backdrop-blur-xl border-y border-white/10 py-4 px-6">
+        <div className="max-w-screen-2xl mx-auto flex flex-col gap-3">
+          {/* Style Filter Row */}
+          <div className="flex items-center justify-start md:justify-center gap-2.5 md:gap-3 overflow-x-auto no-scrollbar py-0.5">
+            {filterOptions.map((categoryTitle) => (
+              <button
+                key={categoryTitle}
+                type="button"
+                onClick={() => setActiveFilter(categoryTitle)}
+                className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 rounded-full transition-all duration-300 whitespace-nowrap cursor-pointer border ${
+                  effectiveStyleFilter === categoryTitle
+                    ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.2)]"
+                    : "bg-white/5 text-white/50 border-white/10 hover:text-white hover:border-white/30"
+                }`}
+              >
+                {categoryTitle}
+              </button>
+            ))}
+          </div>
+
+          {/* Secondary Artist Filter Row (shown whenever artist attribution exists or ?artist= is active) */}
+          {(artistOptions.length > 0 || activeArtist !== "All") && (
+            <div className="flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-white/5">
+              <span className="font-mono text-[9px] uppercase tracking-widest text-white/35 flex items-center gap-1 shrink-0 mr-1">
+                <User size={11} /> Artist:
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveArtist("All")}
+                className={`font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full transition-colors whitespace-nowrap cursor-pointer border ${
+                  activeArtist === "All"
+                    ? "bg-[#C5A059]/20 text-[#C5A059] border-[#C5A059]/40 font-semibold"
+                    : "bg-transparent text-white/45 border-white/10 hover:text-white"
+                }`}
+              >
+                All Artists
+              </button>
+              {artistOptions.map((artistName) => {
+                const isActive =
+                  activeArtist !== "All" &&
+                  normalizeArtistName(activeArtist) === normalizeArtistName(artistName);
+                return (
+                  <button
+                    key={artistName}
+                    type="button"
+                    onClick={() => setActiveArtist(artistName)}
+                    className={`font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full transition-colors whitespace-nowrap cursor-pointer border ${
+                      isActive
+                        ? "bg-[#C5A059]/20 text-[#C5A059] border-[#C5A059]/40 font-semibold"
+                        : "bg-transparent text-white/45 border-white/10 hover:text-white"
+                    }`}
+                  >
+                    {artistName}
+                  </button>
+                );
+              })}
+              {activeArtist !== "All" &&
+                !artistOptions.some(
+                  (n) => normalizeArtistName(n) === normalizeArtistName(activeArtist)
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveArtist("All")}
+                    className="font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full bg-[#C5A059]/20 text-[#C5A059] border border-[#C5A059]/40 font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span>{activeArtist}</span>
+                    <X size={10} />
+                  </button>
+                )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -127,7 +255,9 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
               ? staticImages[item._id]
               : imageUrl(item.image_url || item.image, 900);
 
-            const displayCategory = item.categoryRef?.title ?? (item.style ? (STYLE_LABELS[item.style] ?? item.style) : "Custom Work");
+            const displayCategory =
+              item.categoryRef?.title ??
+              (item.style ? (STYLE_LABELS[item.style] ?? item.style) : "Custom Work");
 
             return (
               <motion.div
@@ -163,7 +293,9 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
                       {displayCategory}
                     </span>
                   </div>
-                  <h4 className="font-serif text-2xl text-white italic tracking-tight">{item.title}</h4>
+                  <h4 className="font-serif text-2xl text-white italic tracking-tight">
+                    {item.title}
+                  </h4>
                   <span className="font-sans text-[10px] tracking-widest uppercase text-white/50">
                     {item.artist?.name ?? "Art Heals Atelier"}
                   </span>
@@ -175,8 +307,23 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
       </motion.section>
 
       {filtered.length === 0 && (
-        <div className="text-center py-32 text-white/30 font-sans text-xs tracking-widest uppercase border border-dashed border-white/10 rounded-2xl max-w-md mx-auto my-12">
-          No works found in &ldquo;{activeFilter}&rdquo; category.
+        <div className="text-center py-24 px-6 text-white/40 font-sans text-xs tracking-widest uppercase border border-dashed border-white/10 rounded-2xl max-w-md mx-auto my-8 flex flex-col items-center gap-4">
+          <span>
+            No works found for{" "}
+            {activeArtist !== "All" ? `${activeArtist}` : ""}
+            {activeArtist !== "All" && effectiveStyleFilter !== "All" ? " in " : ""}
+            {effectiveStyleFilter !== "All" ? `"${effectiveStyleFilter}"` : ""}.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveFilter("All");
+              setActiveArtist("All");
+            }}
+            className="text-[#C5A059] hover:text-white underline cursor-pointer"
+          >
+            Show All Works
+          </button>
         </div>
       )}
 
@@ -193,7 +340,7 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
         </Link>
       </div>
 
-      {/* 🔍 LIGHTBOX MODAL: THE WHITE CUBE GALLERY */}
+      {/* Lightbox Modal */}
       <AnimatePresence>
         {selectedImage && (
           <motion.div
@@ -217,6 +364,8 @@ export default function GalleryClient({ artworks, categories, staticImages }: Ga
               </div>
 
               <button
+                type="button"
+                aria-label="Close exhibition view"
                 className="text-white/60 hover:text-white transition-colors cursor-pointer p-2 rounded-full hover:bg-white/10 border border-white/10"
                 onClick={() => setSelectedImage(null)}
                 title="Close exhibition view"

@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth/requireStaff";
 import { validateImageFile } from "@/lib/upload";
+import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
 import type { Database } from "@/types/supabase";
 
 export async function POST(req: Request) {
@@ -17,8 +18,18 @@ export async function POST(req: Request) {
       const id = ((formData.get("id") as string) || "").trim();
       if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
 
+      const { data: existing } = await supabaseAdmin
+        .from("artists")
+        .select("avatar_url")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin.from("artists").delete().eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (existing?.avatar_url) {
+        await deleteSupabaseStorageUrl(existing.avatar_url);
+      }
 
       revalidatePath("/artists");
       revalidatePath("/");
@@ -97,8 +108,18 @@ export async function POST(req: Request) {
         record.slug = `${slug}-${Date.now().toString(36)}`;
       }
 
+      const { data: existingArtist } = await supabaseAdmin
+        .from("artists")
+        .select("avatar_url")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabaseAdmin.from("artists").update(record).eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (avatarUrl && existingArtist?.avatar_url && existingArtist.avatar_url !== avatarUrl) {
+        await deleteSupabaseStorageUrl(existingArtist.avatar_url);
+      }
 
       revalidatePath("/artists");
       revalidatePath("/");

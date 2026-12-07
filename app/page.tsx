@@ -7,6 +7,7 @@ import { ArrowRight, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
   getFeaturedArtwork,
+  getAllArtwork,
   getAllArtists,
   getAllCategories,
   getSiteSettings,
@@ -67,21 +68,28 @@ export default function Home() {
       }
     }).catch(() => {});
 
-    // 3. Fetch dynamic Featured Artwork from Supabase
-    getFeaturedArtwork().then((data) => {
-      if (data && data.length > 0) {
-        const aspects = ["aspect-[3/4]", "aspect-square", "aspect-[4/5]", "aspect-[4/5]", "aspect-[3/4]", "aspect-square"];
-        setAllFeaturedWorks(
-          data.map((item, idx) => ({
-            id: item._id,
-            src: imageUrl(item.image_url || item.image, 900) || STATIC_SELECTED_WORKS[idx % STATIC_SELECTED_WORKS.length].src,
-            title: item.title,
-            category: item.categoryRef?.title || item.style || "Custom Style",
-            aspect: aspects[idx % aspects.length],
-          }))
-        );
-      }
-    }).catch(() => {});
+    // 3. Fetch dynamic Featured Artwork from Supabase (fall back to latest 6 real uploads before stock placeholders)
+    getFeaturedArtwork()
+      .then(async (featured) => {
+        const sourceList =
+          featured && featured.length > 0
+            ? featured
+            : (await getAllArtwork()).slice(0, 6);
+
+        if (sourceList && sourceList.length > 0) {
+          const aspects = ["aspect-[3/4]", "aspect-square", "aspect-[4/5]", "aspect-[4/5]", "aspect-[3/4]", "aspect-square"];
+          setAllFeaturedWorks(
+            sourceList.map((item, idx) => ({
+              id: item._id,
+              src: imageUrl(item.image_url || item.image, 900) || STATIC_SELECTED_WORKS[idx % STATIC_SELECTED_WORKS.length].src,
+              title: item.title,
+              category: item.categoryRef?.title || item.style || "Custom Style",
+              aspect: aspects[idx % aspects.length],
+            }))
+          );
+        }
+      })
+      .catch(() => {});
 
     // 4. Fetch dynamic Resident Artists from Supabase
     getAllArtists().then((data) => {
@@ -103,16 +111,30 @@ export default function Home() {
     }).catch(() => {});
   }, []);
 
-  // Filter Categories for Filter Tabs
-  const filterTabs = categoriesList.length > 0
+  // Smart Filter Categories: only show tabs that match >= 1 displayed piece (zero dead tabs)
+  const rawTabs = categoriesList.length > 0
     ? categoriesList
     : ["All", "Realism", "Neo-Traditional", "Fine Line", "Surrealism"];
 
+  const filterTabs = rawTabs.filter((tab) => {
+    if (tab === "All") return true;
+    const filterLower = tab.toLowerCase();
+    return allFeaturedWorks.some((item) => {
+      const catLower = (item.category || "").toLowerCase();
+      const titleLower = (item.title || "").toLowerCase();
+      return catLower.includes(filterLower) || titleLower.includes(filterLower);
+    });
+  });
+
+  const effectiveCategoryFilter = filterTabs.includes(activeCategoryFilter)
+    ? activeCategoryFilter
+    : "All";
+
   const displayedWorks = allFeaturedWorks.filter((item) => {
-    if (activeCategoryFilter === "All") return true;
+    if (effectiveCategoryFilter === "All") return true;
     const catLower = (item.category || "").toLowerCase();
     const titleLower = (item.title || "").toLowerCase();
-    const filterLower = activeCategoryFilter.toLowerCase();
+    const filterLower = effectiveCategoryFilter.toLowerCase();
     return catLower.includes(filterLower) || titleLower.includes(filterLower);
   });
 
@@ -442,7 +464,7 @@ export default function Home() {
                 key={cat}
                 onClick={() => setActiveCategoryFilter(cat)}
                 className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 rounded-full transition-all duration-300 cursor-pointer border ${
-                  activeCategoryFilter === cat
+                  activeCategoryFilter === cat || (cat === "All" && effectiveCategoryFilter === "All")
                     ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.2)]"
                     : "bg-white/5 text-white/50 border-white/10 hover:text-white hover:border-white/30"
                 }`}

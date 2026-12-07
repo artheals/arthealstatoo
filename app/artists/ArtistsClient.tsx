@@ -90,7 +90,7 @@ export default function ArtistsClient({ artists, staticImages, staticOrigins }: 
                 )}
 
                 <Link
-                  href="/gallery"
+                  href={`/gallery?artist=${encodeURIComponent(artist.name)}`}
                   className="self-start font-sans text-[10px] tracking-[0.4em] uppercase border-b border-white/20 pb-2 hover:text-white hover:border-white transition-all cursor-pointer"
                 >
                   View Portfolio
