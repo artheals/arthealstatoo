@@ -11,9 +11,11 @@ import {
   getAllArtwork,
   getAllArtists,
   getAllCategories,
+  getAllHealingProjects,
   getSiteSettings,
   imageUrl,
   type SiteSettings,
+  type HealingProject,
 } from "@/lib/supabase/queries";
 
 interface SelectedWorkItem {
@@ -59,6 +61,7 @@ export default function Home() {
   const [activeCategoryFilter, setActiveCategoryFilter] = useState("All");
   const [masters, setMasters] = useState(STATIC_MASTERS);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
+  const [featuredStory, setFeaturedStory] = useState<HealingProject | null>(null);
 
   const [heroBgImage, setHeroBgImage] = useState("/images/hero/stupa.jpg");
   const [editorialBgImage, setEditorialBgImage] = useState("/images/healing-projects-editorial.png");
@@ -136,6 +139,15 @@ export default function Home() {
         }
       })
       .catch(() => {});
+
+    // 5. Fetch latest published Healing Project for Section 6 dynamic teaser
+    getAllHealingProjects()
+      .then((stories) => {
+        if (stories && stories.length > 0) {
+          setFeaturedStory(stories[0]);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Smart Filter Categories: only show tabs that match >= 1 displayed piece (zero dead tabs)
@@ -198,6 +210,26 @@ export default function Home() {
   const studioAddress = siteSettings?.address || "Thamel, Kathmandu, Nepal";
   const studioHours = siteSettings?.hours || "10:00 – 20:00 Daily";
   const whatsappDigits = siteSettings?.phone ? siteSettings.phone.replace(/[^0-9]/g, "") : "";
+
+  // Healing Projects Section 6: respect explicit custom Site Visuals upload, otherwise use latest story cover
+  const hasCustomEditorialOverride = Boolean(
+    siteSettings?.editorial_image_url &&
+      (siteSettings.editorial_image_url.startsWith("http://") ||
+        siteSettings.editorial_image_url.startsWith("https://"))
+  );
+  const healingSectionImage = hasCustomEditorialOverride
+    ? editorialBgImage
+    : featuredStory?.cover_image_url || featuredStory?.coverImage
+    ? imageUrl(featuredStory.cover_image_url || featuredStory.coverImage, 1200)
+    : editorialBgImage;
+  const healingStoryHref = featuredStory?.slug?.current
+    ? `/healing-projects/${featuredStory.slug.current}`
+    : "/healing-projects";
+  const hasCustomStoryTitle = Boolean(
+    featuredStory?.title &&
+      featuredStory.title.trim().toLowerCase() !== "healing projects." &&
+      featuredStory.title.trim().toLowerCase() !== "healing projects"
+  );
 
   return (
     <div className="flex flex-col bg-black">
@@ -718,8 +750,8 @@ export default function Home() {
               className="absolute inset-0 will-change-transform"
             >
               <Image
-                src={editorialBgImage}
-                alt="Healing Projects — Art Heals Atelier"
+                src={healingSectionImage}
+                alt={featuredStory?.title || "Healing Projects — Art Heals Atelier"}
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover object-center"
@@ -738,7 +770,9 @@ export default function Home() {
               viewport={{ once: true, margin: "-80px" }}
               className="font-sans text-[10px] tracking-[0.45em] uppercase text-zinc-400 mb-6 block font-medium"
             >
-              Editorial Journal &middot; Healing Stories
+              {featuredStory?.subtitle
+                ? `Healing Projects · ${featuredStory.subtitle}`
+                : "Editorial Journal · Healing Stories"}
             </motion.span>
 
             <motion.h2
@@ -748,9 +782,15 @@ export default function Home() {
               viewport={{ once: true, margin: "-80px" }}
               className="font-serif text-4xl sm:text-5xl lg:text-6xl font-light italic text-white leading-[1.06] mb-8"
             >
-              Healing
-              <br />
-              <span className="not-italic">Projects.</span>
+              {hasCustomStoryTitle ? (
+                featuredStory?.title
+              ) : (
+                <>
+                  Healing
+                  <br />
+                  <span className="not-italic">Projects.</span>
+                </>
+              )}
             </motion.h2>
 
             <motion.p
@@ -760,7 +800,8 @@ export default function Home() {
               viewport={{ once: true, margin: "-80px" }}
               className="font-sans text-sm md:text-base text-zinc-400 leading-relaxed max-w-md mb-10 font-light"
             >
-              Life lately has felt like a collection of small, quiet turning points — moments that asked us to slow down, listen, and let the body speak what the mind had been too afraid to say.
+              {featuredStory?.excerpt ||
+                "Life lately has felt like a collection of small, quiet turning points — moments that asked us to slow down, listen, and let the body speak what the mind had been too afraid to say."}
             </motion.p>
 
             <motion.div
@@ -768,15 +809,23 @@ export default function Home() {
               whileInView={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.14, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
               viewport={{ once: true, margin: "-80px" }}
+              className="flex flex-wrap items-center gap-x-8 gap-y-4"
             >
               <Link
-                href="/healing-projects"
+                href={healingStoryHref}
                 className="group inline-flex items-center gap-5 text-white hover:text-zinc-300 transition-colors duration-200 cursor-pointer py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 <span className="font-sans text-[10px] tracking-[0.4em] uppercase font-bold">
                   Read the Story
                 </span>
                 <div className="w-8 h-[1px] bg-white group-hover:w-16 transition-all duration-250 ease-out" />
+              </Link>
+
+              <Link
+                href="/healing-projects"
+                className="font-sans text-[10px] tracking-[0.3em] uppercase text-zinc-400 hover:text-white transition-colors duration-200 cursor-pointer underline underline-offset-4 decoration-white/25 hover:decoration-white py-2"
+              >
+                All Stories
               </Link>
             </motion.div>
           </div>

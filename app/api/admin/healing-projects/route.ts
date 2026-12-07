@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth/requireStaff";
 import { validateImageFile } from "@/lib/upload";
 import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
+import { plainTextToHealingContent } from "@/lib/healing-content";
 import type { Database } from "@/types/supabase";
 
 export async function POST(req: Request) {
@@ -43,6 +44,8 @@ export async function POST(req: Request) {
     const title = ((formData.get("title") as string) || "").trim();
     const subtitle = ((formData.get("subtitle") as string) || "").trim();
     const excerpt = ((formData.get("excerpt") as string) || "").trim();
+    const rawContent = ((formData.get("content") as string) || "").trim();
+    const contentPayload = plainTextToHealingContent(rawContent);
     const file = formData.get("coverImage") as File | null;
     const publishedAt =
       ((formData.get("publishedAt") as string) || "").trim() || new Date().toISOString();
@@ -95,6 +98,7 @@ export async function POST(req: Request) {
       slug,
       subtitle,
       excerpt,
+      content: contentPayload,
       published_at: publishedAt,
       ...(coverImageUrl ? { cover_image_url: coverImageUrl } : {}),
     };
@@ -118,7 +122,7 @@ export async function POST(req: Request) {
 
       const { data: existingProj } = await supabaseAdmin
         .from("healing_projects")
-        .select("cover_image_url")
+        .select("cover_image_url, slug")
         .eq("id", id)
         .maybeSingle();
 
@@ -133,8 +137,10 @@ export async function POST(req: Request) {
       }
 
       revalidatePath("/healing-projects");
+      if (existingProj?.slug) revalidatePath(`/healing-projects/${existingProj.slug}`);
+      revalidatePath(`/healing-projects/${record.slug}`);
       revalidatePath("/");
-      return NextResponse.json({ success: true, message: "Healing project updated." });
+      return NextResponse.json({ success: true, message: "Healing project updated.", slug: record.slug });
     }
 
     if (!coverImageUrl) {
@@ -162,8 +168,9 @@ export async function POST(req: Request) {
     }
 
     revalidatePath("/healing-projects");
+    revalidatePath(`/healing-projects/${record.slug}`);
     revalidatePath("/");
-    return NextResponse.json({ success: true, id: created.id });
+    return NextResponse.json({ success: true, id: created.id, slug: record.slug });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to process healing project";
     console.error("Error managing healing project:", err);

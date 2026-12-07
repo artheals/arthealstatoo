@@ -5,6 +5,13 @@ import { X, Upload, Save, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { HealingProject } from "@/lib/supabase/queries";
 import { imageUrl } from "@/lib/supabase/queries";
+import { healingContentToPlainText } from "@/lib/healing-content";
+import {
+  optimizeImageForUpload,
+  validateClientImageFile,
+  MAX_SERVER_IMAGE_BYTES,
+  formatFileBytes,
+} from "@/lib/image-optimize";
 import Image from "next/image";
 
 interface EditHealingProjectModalProps {
@@ -23,9 +30,13 @@ export default function EditHealingProjectModal({
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [excerpt, setExcerpt] = useState("");
+  const [content, setContent] = useState("");
   const [publishedAt, setPublishedAt] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileNote, setFileNote] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [isOptimizing, setIsOptimizing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -33,8 +44,11 @@ export default function EditHealingProjectModal({
       setTitle(project.title || "");
       setSubtitle(project.subtitle || "");
       setExcerpt(project.excerpt || "");
+      setContent(healingContentToPlainText(project.content));
       setPublishedAt(project.publishedAt ? project.publishedAt.slice(0, 10) : new Date().toISOString().slice(0, 10));
       setFile(null);
+      setFileNote("");
+      setFileError("");
       setPreviewUrl(project.coverImage ? imageUrl(project.coverImage, 600) : null);
     }
   }, [project]);
@@ -50,11 +64,38 @@ export default function EditHealingProjectModal({
     };
   }, [isOpen]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const selected = e.target.files[0];
-      setFile(selected);
-      setPreviewUrl(URL.createObjectURL(selected));
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    setFileError("");
+
+    const check = validateClientImageFile(selected);
+    if (!check.ok) {
+      setFileError(check.error);
+      e.target.value = "";
+      return;
+    }
+
+    setIsOptimizing(true);
+    try {
+      const optimized = await optimizeImageForUpload(selected, {
+        maxDimension: 1600,
+        quality: 0.86,
+      });
+      if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+        setFileError("Optimized image still exceeds 10 MB. Please choose a smaller photo.");
+        e.target.value = "";
+        return;
+      }
+      setFile(optimized.file);
+      setPreviewUrl(URL.createObjectURL(optimized.file));
+      setFileNote(
+        optimized.wasOptimized
+          ? `${formatFileBytes(optimized.originalBytes)} → ${formatFileBytes(optimized.optimizedBytes)} WebP`
+          : formatFileBytes(optimized.optimizedBytes)
+      );
+    } finally {
+      setIsOptimizing(false);
     }
   };
 
@@ -70,6 +111,7 @@ export default function EditHealingProjectModal({
       fd.append("title", title);
       fd.append("subtitle", subtitle);
       fd.append("excerpt", excerpt);
+      fd.append("content", content);
       fd.append("publishedAt", publishedAt ? new Date(publishedAt).toISOString() : new Date().toISOString());
       if (file) {
         fd.append("coverImage", file);
@@ -178,11 +220,34 @@ export default function EditHealingProjectModal({
                 />
               </div>
 
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/50 font-semibold">
+                    Full Story Article (Optional)
+                  </label>
+                  <span className="font-sans text-[10px] text-white/35">
+                    Separate paragraphs with a blank line
+                  </span>
+                </div>
+                <textarea
+                  rows={6}
+                  placeholder="Write the full client story, healing context, consultation journey, and technique notes..."
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  className="bg-black/60 border border-white/10 rounded-xl p-3 font-sans text-sm outline-none focus:border-white/40 transition-colors text-white leading-relaxed font-light"
+                />
+              </div>
+
               {/* Cover Image Upload & Preview */}
               <div className="flex flex-col gap-2">
-                <label className="font-sans text-[10px] tracking-widest uppercase text-white/50 font-semibold">
-                  Cover Photo (Optional Replacement)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/50 font-semibold">
+                    Cover Photo (Optional Replacement)
+                  </label>
+                  {fileNote && (
+                    <span className="font-mono text-[10px] text-emerald-400">{fileNote}</span>
+                  )}
+                </div>
                 <div className="flex items-center gap-4">
                   {previewUrl && (
                     <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-white/20 shrink-0 bg-black">
@@ -197,16 +262,23 @@ export default function EditHealingProjectModal({
                   <label className="flex-1 flex flex-col items-center justify-center border border-dashed border-white/20 hover:border-white/40 rounded-xl p-4 cursor-pointer transition-colors bg-black/40">
                     <Upload size={18} className="text-white/40 mb-1" />
                     <span className="font-sans text-xs text-white/60 font-medium">
-                      {file ? file.name : "Select new image file"}
+                      {isOptimizing
+                        ? "Optimizing to WebP..."
+                        : file
+                        ? file.name
+                        : "Select new image file"}
                     </span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
                       onChange={handleFileChange}
                       className="hidden"
                     />
                   </label>
                 </div>
+                {fileError && (
+                  <p className="font-sans text-xs text-rose-400">{fileError}</p>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -220,7 +292,7 @@ export default function EditHealingProjectModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving || !title || !subtitle || !excerpt}
+                  disabled={isSaving || isOptimizing || !title || !subtitle || !excerpt}
                   className="bg-white text-black px-7 py-3 rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-zinc-200 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-lg"
                 >
                   {isSaving ? (

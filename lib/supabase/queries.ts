@@ -310,6 +310,37 @@ export async function getAllHealingProjects(_useCdn?: boolean): Promise<HealingP
   }
 }
 
+export async function getHealingProjectBySlug(slug: string): Promise<HealingProject | null> {
+  if (!slug) return null;
+  try {
+    const { data, error } = await supabase
+      .from("healing_projects")
+      .select("id, title, subtitle, slug, cover_image_url, excerpt, content, published_at")
+      .eq("slug", slug)
+      .limit(1)
+      .maybeSingle();
+
+    if (error || !data) {
+      return null;
+    }
+
+    return {
+      _id: data.id,
+      title: data.title,
+      subtitle: data.subtitle ?? undefined,
+      slug: { current: data.slug },
+      coverImage: data.cover_image_url ?? "/images/healing-projects-editorial.png",
+      cover_image_url: data.cover_image_url ?? "/images/healing-projects-editorial.png",
+      excerpt: data.excerpt ?? undefined,
+      content: data.content,
+      publishedAt: data.published_at,
+    };
+  } catch (err) {
+    console.error("Error in getHealingProjectBySlug:", err);
+    return null;
+  }
+}
+
 // ─── Aftercare Queries ───────────────────────────────────────────────────────
 
 export async function getAllAftercare(_useCdn?: boolean): Promise<Aftercare[]> {

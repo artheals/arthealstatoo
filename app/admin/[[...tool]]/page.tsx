@@ -71,6 +71,12 @@ import ManualBookingModal from "@/components/ui/ManualBookingModal";
 import EditBookingModal from "@/components/ui/EditBookingModal";
 import { createWhatsAppWebLink } from "@/lib/notifications";
 import { generateStudioSlots } from "@/lib/slots";
+import { extractHealingParagraphs } from "@/lib/healing-content";
+import {
+  optimizeImageForUpload,
+  validateClientImageFile,
+  MAX_SERVER_IMAGE_BYTES,
+} from "@/lib/image-optimize";
 import type { StaffMember } from "@/types/supabase";
 
 export default function CustomAdminDashboard() {
@@ -198,6 +204,7 @@ export default function CustomAdminDashboard() {
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [newProjectSubtitle, setNewProjectSubtitle] = useState("");
   const [newProjectExcerpt, setNewProjectExcerpt] = useState("");
+  const [newProjectContent, setNewProjectContent] = useState("");
   const [selectedProjectFile, setSelectedProjectFile] = useState<File | null>(null);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [editingProject, setEditingProject] = useState<HealingProject | null>(null);
@@ -1000,8 +1007,22 @@ export default function CustomAdminDashboard() {
       fd.append("title", newProjectTitle);
       fd.append("subtitle", newProjectSubtitle);
       fd.append("excerpt", newProjectExcerpt);
+      fd.append("content", newProjectContent);
       if (selectedProjectFile) {
-        fd.append("coverImage", selectedProjectFile);
+        const check = validateClientImageFile(selectedProjectFile);
+        if (!check.ok) {
+          showToast(check.error);
+          return;
+        }
+        const optimized = await optimizeImageForUpload(selectedProjectFile, {
+          maxDimension: 1600,
+          quality: 0.86,
+        });
+        if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+          showToast("Cover photo exceeds 10 MB even after optimization. Please pick a smaller image.");
+          return;
+        }
+        fd.append("coverImage", optimized.file);
       }
 
       const res = await fetch("/api/admin/healing-projects", {
@@ -1014,6 +1035,7 @@ export default function CustomAdminDashboard() {
         setNewProjectTitle("");
         setNewProjectSubtitle("");
         setNewProjectExcerpt("");
+        setNewProjectContent("");
         setSelectedProjectFile(null);
         await loadData();
       } else {
@@ -3361,21 +3383,49 @@ export default function CustomAdminDashboard() {
                   />
                 </div>
 
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
+                      Full Story Article (Optional)
+                    </label>
+                    <span className="font-sans text-[10px] text-white/35">
+                      Separate paragraphs with a blank line — shown on the dedicated reading page
+                    </span>
+                  </div>
+                  <textarea
+                    rows={6}
+                    placeholder="Write the full story behind the piece, scar cover-up or healing journey, and studio process..."
+                    value={newProjectContent}
+                    onChange={(e) => setNewProjectContent(e.target.value)}
+                    className="bg-black/60 border border-white/10 rounded-xl p-4 font-sans text-sm outline-none focus:border-white/40 transition-colors text-white font-light leading-relaxed"
+                  />
+                </div>
+
                 {/* Cover Image Upload */}
                 <div className="flex flex-col gap-3">
-                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Cover Photo *</label>
+                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Cover Photo (Auto-Optimized to WebP)</label>
                   <label className="flex flex-col items-center justify-center border-2 border-dashed border-white/10 hover:border-white/30 rounded-xl p-8 cursor-pointer transition-colors bg-black/40">
                     <Upload size={24} className="text-white/40 mb-2" />
                     <span className="font-sans text-xs text-white/60 font-medium">
                       {selectedProjectFile ? selectedProjectFile.name : "Select story cover photography"}
                     </span>
                     <span className="font-sans text-[10px] text-white/30 mt-1 uppercase tracking-widest">
-                      JPG, PNG, WebP up to 10MB
+                      JPG, PNG, WebP (automatically compressed for fast loading)
                     </span>
                     <input
                       type="file"
-                      accept="image/*"
-                      onChange={(e) => e.target.files && setSelectedProjectFile(e.target.files[0])}
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const check = validateClientImageFile(f);
+                        if (!check.ok) {
+                          showToast(check.error);
+                          e.target.value = "";
+                          return;
+                        }
+                        setSelectedProjectFile(f);
+                      }}
                       className="hidden"
                     />
                   </label>
@@ -3417,9 +3467,20 @@ export default function CustomAdminDashboard() {
                         </div>
 
                         <div className="p-6 flex flex-col gap-3">
-                          <span className="font-sans text-[10px] text-white/40 uppercase tracking-widest">
-                            {proj.subtitle}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-sans text-[10px] text-white/40 uppercase tracking-widest truncate">
+                              {proj.subtitle}
+                            </span>
+                            <span
+                              className={`shrink-0 font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                                extractHealingParagraphs(proj.content).length > 0
+                                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                                  : "bg-white/5 text-white/45 border-white/10"
+                              }`}
+                            >
+                              {extractHealingParagraphs(proj.content).length > 0 ? "Full Article" : "Summary"}
+                            </span>
+                          </div>
                           <h4 className="font-serif text-xl text-white line-clamp-2">{proj.title}</h4>
                           <p className="font-sans text-xs text-white/60 font-light line-clamp-3 leading-relaxed">
                             {proj.excerpt}
@@ -3429,11 +3490,11 @@ export default function CustomAdminDashboard() {
 
                       <div className="p-6 pt-0 border-t border-white/5 flex items-center justify-between mt-4">
                         <Link
-                          href={`/healing-projects`}
+                          href={proj.slug?.current ? `/healing-projects/${proj.slug.current}` : `/healing-projects`}
                           target="_blank"
                           className="font-sans text-[10px] text-white/40 hover:text-white uppercase tracking-widest flex items-center gap-1.5 transition-colors"
                         >
-                          <span>Preview</span>
+                          <span>Read Live</span>
                           <ExternalLink size={11} />
                         </Link>
 
