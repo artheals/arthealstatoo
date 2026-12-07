@@ -1,7 +1,3 @@
-"use client";
-
-import { useState } from "react";
-import { MousePointerClick } from "lucide-react";
 import type { SiteSettings } from "@/lib/supabase/queries";
 
 export const DEFAULT_STUDIO_MAPS_URL =
@@ -37,15 +33,10 @@ export default function StudioLocationMap({
   className = "h-[360px] md:h-[460px]",
   title = "Art Heals Tattoo Studio Location — Thamel, Kathmandu",
 }: StudioLocationMapProps) {
-  const [isInteractive, setIsInteractive] = useState(false);
-
   const embedSrc = resolveStudioEmbedUrl(settings);
 
   return (
-    <div
-      className={`relative w-full overflow-hidden bg-zinc-950 select-none ${className}`}
-      onMouseLeave={() => setIsInteractive(false)}
-    >
+    <div className={`relative w-full overflow-hidden bg-zinc-950 ${className}`}>
       <iframe
         title={title}
         src={embedSrc}
@@ -58,28 +49,9 @@ export default function StudioLocationMap({
         allowFullScreen
         loading="lazy"
         referrerPolicy="no-referrer-when-downgrade"
-        className={`w-full h-full transition-opacity duration-300 ${
-          isInteractive ? "opacity-100 pointer-events-auto" : "opacity-90 pointer-events-none"
-        }`}
+        className="w-full h-full opacity-95 hover:opacity-100 transition-opacity duration-300"
       />
-
-      {/* Subtle architectural vignette */}
       <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-white/10" />
-
-      {/* Scroll-safe click/tap activation overlay (keeps Google's native Place & Reviews card unobstructed) */}
-      {!isInteractive && (
-        <button
-          type="button"
-          onClick={() => setIsInteractive(true)}
-          aria-label="Activate interactive map zoom and pan"
-          className="absolute inset-0 z-10 w-full h-full bg-transparent cursor-pointer flex items-end justify-start p-4 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
-        >
-          <span className="inline-flex items-center gap-2 bg-black/80 backdrop-blur-md border border-white/20 text-white/85 group-hover:text-white group-hover:border-white/40 px-3.5 py-2 rounded-full font-sans text-[10px] tracking-[0.25em] uppercase transition-colors shadow-lg">
-            <MousePointerClick size={12} className="text-emerald-400" />
-            <span>Tap to Explore Map</span>
-          </span>
-        </button>
-      )}
     </div>
   );
 }
