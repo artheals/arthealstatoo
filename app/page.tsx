@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
 import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 import HealingStoriesCarousel from "@/components/home/HealingStoriesCarousel";
+import MastersCarousel from "@/components/home/MastersCarousel";
 import {
   getFeaturedArtwork,
   getAllArtwork,
@@ -197,13 +198,6 @@ export default function Home() {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [selectedImage]);
-
-  const mastersGridCols =
-    masters.length === 4
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-14"
-      : masters.length === 2
-      ? "grid-cols-1 sm:grid-cols-2 max-w-4xl mx-auto gap-x-10 gap-y-14"
-      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-14 md:gap-y-20";
 
   const studioAddress = siteSettings?.address || "Thamel, Kathmandu, Nepal";
   const studioHours = siteSettings?.hours || "10:00 – 20:00 Daily";
@@ -467,146 +461,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. MEET THE MASTERS: DIRECT ART -> ARTIST DISCOVERY */}
-      <section className="bg-black py-24 md:py-32 border-b border-white/5 overflow-hidden">
-        <div className="max-w-7xl mx-auto px-6">
-          {/* Section Narrative */}
-          <div className="text-center max-w-2xl mx-auto mb-16 md:mb-24">
-            <motion.span
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
-              viewport={{ once: true }}
-              className="text-zinc-400 text-[10px] sm:text-xs font-semibold tracking-[0.4em] uppercase block mb-4"
-            >
-              Our Artists
-            </motion.span>
-            <motion.h2
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05, duration: 0.4 }}
-              viewport={{ once: true }}
-              className="text-white text-4xl md:text-5xl lg:text-6xl font-serif leading-tight mb-6"
-            >
-              Meet the <span className="italic">Masters.</span>
-            </motion.h2>
-            <motion.p
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1, duration: 0.4 }}
-              viewport={{ once: true }}
-              className="text-zinc-400 text-base md:text-lg font-light leading-relaxed max-w-xl mx-auto"
-            >
-              Different styles, same obsession with precision. Select an artist to browse their portfolio.
-            </motion.p>
-          </div>
-
-          {/* Responsive Balanced Artist Grid (adapts cleanly for 2, 3, or 4 artists) */}
-          <motion.div
-            initial={shouldReduceMotion ? false : "hidden"}
-            whileInView="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: {
-                opacity: 1,
-                transition: { staggerChildren: 0.06 },
-              },
-            }}
-            viewport={{ once: true, margin: "-80px" }}
-            className={`grid ${mastersGridCols}`}
-          >
-            {masters.map((master) => (
-              <motion.div
-                key={master.id}
-                variants={{
-                  hidden: { opacity: 0, y: 20 },
-                  visible: { opacity: 1, y: 0 },
-                }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <Link
-                  href={`/gallery?artist=${encodeURIComponent(master.name)}`}
-                  className="group flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-black"
-                >
-                  {/* Portrait Container */}
-                  <div className="relative aspect-[3/4] overflow-hidden bg-zinc-950 border border-white/10 mb-6">
-                    <Image
-                      src={master.image}
-                      fill
-                      alt={`${master.name} — ${master.specs.focus}`}
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                      className="object-cover md:grayscale opacity-90 md:opacity-80 transition-all duration-300 ease-out group-hover:grayscale-0 group-hover:opacity-100 group-hover:scale-[1.03]"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
-                  </div>
-
-                  {/* Master Details */}
-                  <div className="flex flex-col space-y-4">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <div>
-                        <h3 className="text-2xl text-white font-serif tracking-wide mb-1 group-hover:text-white">
-                          {master.name}
-                        </h3>
-                        <p className="text-[10px] text-zinc-400 uppercase tracking-[0.28em] font-medium">
-                          {master.role}
-                        </p>
-                      </div>
-                      <ArrowRight
-                        size={16}
-                        className="text-white/40 group-hover:text-white group-hover:translate-x-1 transition-all duration-200 shrink-0"
-                      />
-                    </div>
-
-                    {/* Spec Strip */}
-                    <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-3">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono">
-                          Specialty
-                        </span>
-                        <p className="text-white/85 text-[11px] font-sans tracking-tight uppercase leading-snug">
-                          {master.specs.focus}
-                        </p>
-                      </div>
-                      <div className="flex flex-col gap-1 text-right">
-                        <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono">
-                          Booking
-                        </span>
-                        <div className="flex items-center gap-2 justify-end">
-                          <p className="text-white/85 text-[10px] uppercase tracking-widest leading-none">
-                            {master.specs.status}
-                          </p>
-                          <span
-                            aria-hidden="true"
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              master.specs.status.includes("Available")
-                                ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
-                                : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-                            }`}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-              </motion.div>
-            ))}
-          </motion.div>
-
-          {/* Tier 3 Editorial Link to Full Bios */}
-          <div className="mt-16 flex justify-center">
-            <Link
-              href="/artists"
-              className="group inline-flex items-center gap-4 text-white/80 hover:text-white transition-colors duration-200 cursor-pointer py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            >
-              <span className="font-sans text-[10px] tracking-[0.35em] uppercase font-semibold">
-                Explore Full Artist Bios &amp; Profiles
-              </span>
-              <div className="w-8 h-[1px] bg-white/60 group-hover:bg-white group-hover:w-14 transition-all duration-250 ease-out" />
-            </Link>
-          </div>
-        </div>
-      </section>
+      {/* 4. MEET THE MASTERS: RESPONSIVE ARTIST CAROUSEL */}
+      <MastersCarousel masters={masters} />
 
       {/* 5. THE SANCTUARY: TRUST, HYGIENE & STUDIO SPACE (COPY LEFT · PHOTO RIGHT) */}
       <section className="py-24 md:py-32 bg-[#060606] border-b border-white/5 overflow-hidden">

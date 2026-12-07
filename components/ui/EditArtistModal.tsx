@@ -5,6 +5,12 @@ import { X, Upload } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { Artist } from "@/lib/supabase/queries";
 import { imageUrl } from "@/lib/supabase/queries";
+import {
+  optimizeImageForUpload,
+  validateClientImageFile,
+  MAX_SERVER_IMAGE_BYTES,
+  formatFileBytes,
+} from "@/lib/image-optimize";
 import Image from "next/image";
 
 interface EditArtistModalProps {
@@ -25,6 +31,9 @@ export default function EditArtistModal({
   const [bio, setBio] = useState("");
   const [instagram, setInstagram] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [fileNote, setFileNote] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [isOptimizing, setIsOptimizing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -36,6 +45,8 @@ export default function EditArtistModal({
       setBio(artist.bio || "");
       setInstagram(artist.instagram || "");
       setFile(null);
+      setFileNote("");
+      setFileError("");
       setPreviewUrl(artist.avatar ? imageUrl(artist.avatar, 400) : null);
     }
   }, [artist]);
@@ -51,6 +62,41 @@ export default function EditArtistModal({
       document.body.style.overflow = "unset";
     };
   }, [isOpen]);
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    setFileError("");
+
+    const check = validateClientImageFile(selected);
+    if (!check.ok) {
+      setFileError(check.error);
+      e.target.value = "";
+      return;
+    }
+
+    setIsOptimizing(true);
+    try {
+      const optimized = await optimizeImageForUpload(selected, {
+        maxDimension: 1200,
+        quality: 0.86,
+      });
+      if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+        setFileError("Optimized portrait exceeds 10 MB. Please choose a smaller photo.");
+        e.target.value = "";
+        return;
+      }
+      setFile(optimized.file);
+      setPreviewUrl(URL.createObjectURL(optimized.file));
+      setFileNote(
+        optimized.wasOptimized
+          ? `${formatFileBytes(optimized.originalBytes)} → ${formatFileBytes(optimized.optimizedBytes)} WebP`
+          : formatFileBytes(optimized.optimizedBytes)
+      );
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,16 +169,20 @@ export default function EditArtistModal({
                         )}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
                           className="absolute inset-0 opacity-0 cursor-pointer"
-                          onChange={(e) => {
-                            if (e.target.files && e.target.files[0]) {
-                              setFile(e.target.files[0]);
-                              setPreviewUrl(URL.createObjectURL(e.target.files[0]));
-                            }
-                          }}
+                          onChange={(e) => void handleAvatarChange(e)}
                         />
                       </div>
+                      {isOptimizing && (
+                        <p className="mt-1.5 text-[10px] font-mono text-amber-300">Optimizing...</p>
+                      )}
+                      {fileNote && !isOptimizing && (
+                        <p className="mt-1.5 text-[10px] font-mono text-emerald-400">{fileNote}</p>
+                      )}
+                      {fileError && (
+                        <p className="mt-1.5 text-[10px] font-sans text-rose-400 max-w-[140px]">{fileError}</p>
+                      )}
                     </div>
 
                     <div className="flex-1 flex flex-col gap-4">
@@ -198,10 +248,10 @@ export default function EditArtistModal({
                 <button
                   type="submit"
                   form="edit-artist-form"
-                  disabled={isSaving}
-                  className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm rounded-full transition-all active:scale-[0.98] disabled:opacity-50 min-h-[44px]"
+                  disabled={isSaving || isOptimizing}
+                  className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm rounded-full transition-all active:scale-[0.98] disabled:opacity-50 min-h-[44px] cursor-pointer"
                 >
-                  {isSaving ? "Saving..." : "Save Changes"}
+                  {isSaving ? "Saving..." : isOptimizing ? "Optimizing..." : "Save Changes"}
                 </button>
               </div>
             </motion.div>

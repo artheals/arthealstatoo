@@ -672,7 +672,22 @@ export default function CustomAdminDashboard() {
       fd.append("specialty", newArtistSpecialty);
       fd.append("bio", newArtistBio);
       fd.append("instagram", newArtistInstagram);
-      if (selectedArtistFile) fd.append("avatar", selectedArtistFile);
+      if (selectedArtistFile) {
+        const check = validateClientImageFile(selectedArtistFile);
+        if (!check.ok) {
+          showToast(check.error);
+          return;
+        }
+        const optimized = await optimizeImageForUpload(selectedArtistFile, {
+          maxDimension: 1200,
+          quality: 0.86,
+        });
+        if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+          showToast("Portrait photo exceeds 10 MB even after optimization. Please choose a smaller image.");
+          return;
+        }
+        fd.append("avatar", optimized.file);
+      }
 
       const res = await fetch("/api/admin/artists", {
         method: "POST",
@@ -3108,11 +3123,24 @@ export default function CustomAdminDashboard() {
                 </div>
 
                 <div className="flex flex-col gap-3">
-                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Portrait Photo</label>
+                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">Portrait Photo (Auto-Optimized to WebP)</label>
                   <input
                     type="file"
-                    accept="image/*"
-                    onChange={(e) => setSelectedArtistFile(e.target.files?.[0] || null)}
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) {
+                        setSelectedArtistFile(null);
+                        return;
+                      }
+                      const check = validateClientImageFile(f);
+                      if (!check.ok) {
+                        showToast(check.error);
+                        e.target.value = "";
+                        return;
+                      }
+                      setSelectedArtistFile(f);
+                    }}
                     className="bg-black/60 border border-white/10 rounded-xl p-4 font-sans text-xs text-white/60 file:bg-white file:text-black file:border-0 file:px-4 file:py-2 file:rounded-lg file:font-sans file:text-xs file:font-bold file:uppercase file:mr-4 hover:file:bg-zinc-200 cursor-pointer"
                   />
                 </div>

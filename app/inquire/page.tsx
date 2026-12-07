@@ -1,7 +1,8 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -48,12 +49,15 @@ const PLACEMENT_OPTIONS = [
   "Wrist / Hand",
 ];
 
-export default function InquireBookingPage() {
+function InquireBookingContent() {
+  const searchParams = useSearchParams();
+  const initialArtistParam = (searchParams.get("artist") || "").trim();
+
   const [artists, setArtists] = useState<Artist[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
 
   // Form State
-  const [selectedArtist, setSelectedArtist] = useState("Any Resident");
+  const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Resident");
   const [concept, setConcept] = useState("");
   const [placement, setPlacement] = useState("");
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -88,7 +92,15 @@ export default function InquireBookingPage() {
   useEffect(() => {
     getAllArtists()
       .then((data) => {
-        if (data && data.length > 0) setArtists(data);
+        if (data && data.length > 0) {
+          setArtists(data);
+          if (initialArtistParam) {
+            const match = data.find(
+              (a) => a.name.trim().toLowerCase() === initialArtistParam.toLowerCase()
+            );
+            if (match) setSelectedArtist(match.name);
+          }
+        }
       })
       .catch(() => {});
 
@@ -97,7 +109,7 @@ export default function InquireBookingPage() {
         if (data) setSiteSettings(data);
       })
       .catch(() => {});
-  }, []);
+  }, [initialArtistParam]);
 
   // Fetch slots whenever selectedDate changes
   useEffect(() => {
@@ -817,5 +829,13 @@ export default function InquireBookingPage() {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+export default function InquireBookingPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-black" />}>
+      <InquireBookingContent />
+    </Suspense>
   );
 }
