@@ -8,6 +8,19 @@ import type { Database } from "@/types/supabase";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_FEATURED_ARTWORKS = 6;
+
+async function countFeaturedArtworks(excludeId?: string): Promise<number> {
+  let query = supabaseAdmin
+    .from("artworks")
+    .select("id", { count: "exact", head: true })
+    .eq("featured", true);
+  if (excludeId) {
+    query = query.neq("id", excludeId);
+  }
+  const { count } = await query;
+  return count ?? 0;
+}
 
 async function resolveCategoryId(style: string): Promise<string | null> {
   if (!style) return null;
@@ -54,6 +67,18 @@ export async function POST(req: Request) {
       const id = ((formData.get("id") as string) || "").trim();
       const featured = formData.get("featured") === "true";
       if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
+
+      if (featured) {
+        const currentCount = await countFeaturedArtworks(id);
+        if (currentCount >= MAX_FEATURED_ARTWORKS) {
+          return NextResponse.json(
+            {
+              error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to swap it.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
 
       const { error } = await supabaseAdmin
         .from("artworks")
@@ -120,6 +145,18 @@ export async function POST(req: Request) {
       const id = ((formData.get("id") as string) || "").trim();
       if (!id) return NextResponse.json({ error: "Missing artwork ID" }, { status: 400 });
 
+      if (featured) {
+        const currentCount = await countFeaturedArtworks(id);
+        if (currentCount >= MAX_FEATURED_ARTWORKS) {
+          return NextResponse.json(
+            {
+              error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to swap it.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const { data: existing } = await supabaseAdmin
         .from("artworks")
         .select("image_url")
@@ -152,7 +189,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, id });
     }
 
-    const imageUrl = uploadedUrl || "/images/selected-works/heart.png";
+    if (!uploadedUrl) {
+      return NextResponse.json(
+        { error: "Please attach a tattoo photograph before publishing." },
+        { status: 400 }
+      );
+    }
+
+    if (featured) {
+      const currentCount = await countFeaturedArtworks();
+      if (currentCount >= MAX_FEATURED_ARTWORKS) {
+        return NextResponse.json(
+          {
+            error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to feature a new one.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const imageUrl = uploadedUrl;
 
     const { data: created, error } = await supabaseAdmin
       .from("artworks")

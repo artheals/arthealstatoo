@@ -571,6 +571,10 @@ export default function CustomAdminDashboard() {
 
   const handleToggleFeaturedArtwork = async (item: Artwork) => {
     const nextFeatured = !item.featured;
+    if (nextFeatured && artworks.filter((a) => a.featured).length >= 6) {
+      showToast("All 6 Homepage featured slots are filled — unstar one piece first to swap it.");
+      return;
+    }
     setArtworks((prev) =>
       prev.map((a) => (a._id === item._id ? { ...a, featured: nextFeatured } : a))
     );

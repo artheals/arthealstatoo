@@ -15,6 +15,8 @@ interface CustomSelectProps {
   onChange: (val: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  ariaLabel?: string;
+  compact?: boolean;
 }
 
 export default function CustomSelect({
@@ -23,6 +25,8 @@ export default function CustomSelect({
   onChange,
   placeholder = "Select an option",
   disabled = false,
+  ariaLabel,
+  compact = false,
 }: CustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -49,12 +53,14 @@ export default function CustomSelect({
       <button
         type="button"
         disabled={disabled}
+        aria-label={ariaLabel}
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between min-h-[44px] px-4 py-2.5 
-          bg-[#1A1A1A] border ${
-            isOpen ? "border-white/30" : "border-white/10"
-          } 
-          rounded-xl text-left transition-all duration-200 outline-none
+        className={`w-full flex items-center justify-between ${
+          compact ? "min-h-[38px] px-3.5 py-2 bg-black/60 border-white/15" : "min-h-[44px] px-4 py-2.5 bg-[#1A1A1A] border-white/10"
+        } border ${
+          isOpen ? "border-white/35" : ""
+        } rounded-xl text-left transition-all duration-200 outline-none
           ${
             disabled
               ? "opacity-50 cursor-not-allowed"
@@ -63,7 +69,7 @@ export default function CustomSelect({
           focus-visible:ring-2 focus-visible:ring-white/20`}
       >
         <span
-          className={`text-[14px] truncate ${
+          className={`${compact ? "text-xs" : "text-[14px]"} truncate ${
             selectedOption ? "text-white" : "text-white/40"
           }`}
         >
@@ -72,9 +78,9 @@ export default function CustomSelect({
         <motion.div
           animate={{ rotate: isOpen ? 180 : 0 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="ml-3 text-white/50 flex-shrink-0"
+          className="ml-2.5 text-white/50 flex-shrink-0"
         >
-          <ChevronDown size={18} />
+          <ChevronDown size={compact ? 14 : 18} />
         </motion.div>
       </button>
 

@@ -1,3 +1,4 @@
+const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { baseURL, getAdminCredentials } = require('./test-env');
 
@@ -41,6 +42,9 @@ test.describe('Art Heals — Media & Gallery (Portfolio + Site Visuals) CRUD E2E
     await expect(page.locator('[data-testid="artwork-modal"]')).toBeVisible({ timeout: 10000 });
 
     const testArtTitle = 'E2E Sacred Lotus Sleeve';
+    await page.locator('[data-testid="artwork-file-input"]').setInputFiles(
+      path.join(__dirname, '..', 'public', 'images', 'selected-works', 'heart.png')
+    );
     await page.locator('#artwork-title-input').fill(testArtTitle);
 
     const featCheckbox = page.locator('#artwork-featured-toggle');

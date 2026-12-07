@@ -22,6 +22,8 @@ import {
 import {
   optimizeImageForUpload,
   formatFileBytes,
+  validateClientImageFile,
+  MAX_SERVER_IMAGE_BYTES,
 } from "@/lib/image-optimize";
 
 interface EditArtworkModalProps {
@@ -117,12 +119,27 @@ export default function EditArtworkModal({
   const handleFilePicked = async (rawFile: File | null) => {
     if (!rawFile) return;
     setError("");
+
+    const check = validateClientImageFile(rawFile);
+    if (!check.ok) {
+      setError(check.error);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     setIsOptimizing(true);
     try {
       const optimized = await optimizeImageForUpload(rawFile, {
         maxDimension: 1400,
         quality: 0.86,
       });
+
+      if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+        setError("Optimized image still exceeds the 10 MB limit. Please choose a smaller photo.");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
+
       setSelectedFile(optimized.file);
       const nextBlob = URL.createObjectURL(optimized.file);
       setPreviewUrl((prev) => {
@@ -150,8 +167,16 @@ export default function EditArtworkModal({
     setIsCreatingTag(false);
   };
 
+  const otherFeaturedCount =
+    isEditing && artwork?.featured ? Math.max(0, featuredCount - 1) : featuredCount;
+  const isFeaturedCapReached = !featured && otherFeaturedCount >= 6;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isEditing && !selectedFile) {
+      setError("Please attach a tattoo photograph before publishing.");
+      return;
+    }
     if (!title.trim()) {
       setError("Please enter an artwork title.");
       return;
@@ -247,7 +272,7 @@ export default function EditArtworkModal({
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <label className="font-sans text-[10px] tracking-widest uppercase text-white/50">
-                    Tattoo Photograph {isEditing ? "(Optional replacement)" : ""}
+                    Tattoo Photograph {isEditing ? "(Optional replacement)" : "*"}
                   </label>
                   {compressionNote && (
                     <span className="font-mono text-[10px] text-emerald-400 flex items-center gap-1">
@@ -319,6 +344,7 @@ export default function EditArtworkModal({
 
                   <input
                     ref={fileInputRef}
+                    data-testid="artwork-file-input"
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/gif"
                     onChange={(e) => void handleFilePicked(e.target.files?.[0] || null)}
@@ -441,10 +467,12 @@ export default function EditArtworkModal({
               {/* Featured on Homepage Toggle */}
               <label
                 htmlFor="artwork-featured-toggle"
-                className={`flex items-center justify-between gap-4 p-4 rounded-2xl border cursor-pointer transition-colors ${
+                className={`flex items-center justify-between gap-4 p-4 rounded-2xl border transition-colors ${
                   featured
-                    ? "bg-[#C5A059]/10 border-[#C5A059]/40"
-                    : "bg-white/[0.03] border-white/10 hover:border-white/25"
+                    ? "bg-[#C5A059]/10 border-[#C5A059]/40 cursor-pointer"
+                    : isFeaturedCapReached
+                    ? "bg-white/[0.02] border-amber-500/25 opacity-75 cursor-not-allowed"
+                    : "bg-white/[0.03] border-white/10 hover:border-white/25 cursor-pointer"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -461,8 +489,14 @@ export default function EditArtworkModal({
                     <span className="font-sans text-xs font-semibold text-white">
                       Feature on Homepage &ldquo;Selected Works&rdquo;
                     </span>
-                    <span className="font-sans text-[11px] text-white/45">
-                      Up to 6 starred pieces showcase on the front page (currently {featuredCount} starred).
+                    <span
+                      className={`font-sans text-[11px] ${
+                        isFeaturedCapReached ? "text-amber-300/80" : "text-white/45"
+                      }`}
+                    >
+                      {isFeaturedCapReached
+                        ? "All 6 Homepage slots are filled — unstar an existing piece first to feature this one."
+                        : `Up to 6 starred pieces showcase on the front page (${featuredCount} / 6 starred).`}
                     </span>
                   </div>
                 </div>
@@ -470,8 +504,9 @@ export default function EditArtworkModal({
                   id="artwork-featured-toggle"
                   type="checkbox"
                   checked={featured}
+                  disabled={isFeaturedCapReached}
                   onChange={(e) => setFeatured(e.target.checked)}
-                  className="w-5 h-5 accent-[#C5A059] cursor-pointer"
+                  className="w-5 h-5 accent-[#C5A059] cursor-pointer disabled:cursor-not-allowed"
                 />
               </label>
 

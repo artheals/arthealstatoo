@@ -82,6 +82,7 @@ export default function GalleryClient({
     title: string;
     category?: string;
     artist?: string;
+    description?: string;
   }>(null);
 
   // Distinct artists present in published artworks
@@ -274,6 +275,7 @@ export default function GalleryClient({
                     title: item.title,
                     category: displayCategory,
                     artist: item.artist?.name,
+                    description: item.description,
                   })
                 }
                 className="group relative aspect-[3/4] overflow-hidden border-b md:border-r border-white/5 cursor-pointer bg-zinc-950"
@@ -415,6 +417,11 @@ export default function GalleryClient({
                 <h3 className="font-serif text-2xl md:text-3xl text-white font-normal">
                   {selectedImage.title}
                 </h3>
+                {selectedImage.description && (
+                  <p className="font-sans text-xs md:text-sm text-zinc-400 font-light leading-relaxed max-w-2xl mt-0.5">
+                    {selectedImage.description}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-4 w-full md:w-auto">

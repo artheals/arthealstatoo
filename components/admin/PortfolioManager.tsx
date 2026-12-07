@@ -24,6 +24,7 @@ import {
   type Artist,
 } from "@/lib/supabase/queries";
 import EditArtworkModal from "@/components/ui/EditArtworkModal";
+import CustomSelect from "@/components/ui/CustomSelect";
 
 interface PortfolioManagerProps {
   artworks: Artwork[];
@@ -371,35 +372,33 @@ export default function PortfolioManager({
             </div>
 
             {/* Style Filter */}
-            <select
-              aria-label="Filter portfolio by style"
-              value={styleFilter}
-              onChange={(e) => setStyleFilter(e.target.value)}
-              className="bg-black/60 border border-white/15 rounded-xl px-3.5 py-2 text-xs font-sans text-white outline-none focus:border-white/40 cursor-pointer"
-            >
-              <option value="all">All Styles</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <div className="w-44">
+              <CustomSelect
+                compact
+                ariaLabel="Filter portfolio by style"
+                value={styleFilter}
+                onChange={setStyleFilter}
+                options={[
+                  { value: "all", label: "All Styles" },
+                  ...categories.map((c) => ({ value: c, label: c })),
+                ]}
+              />
+            </div>
 
             {/* Artist Filter */}
-            <select
-              aria-label="Filter portfolio by artist"
-              value={artistFilter}
-              onChange={(e) => setArtistFilter(e.target.value)}
-              className="bg-black/60 border border-white/15 rounded-xl px-3.5 py-2 text-xs font-sans text-white outline-none focus:border-white/40 cursor-pointer"
-            >
-              <option value="all">All Artists</option>
-              {artists.map((a) => (
-                <option key={a._id} value={a._id}>
-                  {a.name}
-                </option>
-              ))}
-              <option value="unassigned">Studio / Unassigned</option>
-            </select>
+            <div className="w-48">
+              <CustomSelect
+                compact
+                ariaLabel="Filter portfolio by artist"
+                value={artistFilter}
+                onChange={setArtistFilter}
+                options={[
+                  { value: "all", label: "All Artists" },
+                  ...artists.map((a) => ({ value: a._id, label: a.name })),
+                  { value: "unassigned", label: "Studio / Unassigned" },
+                ]}
+              />
+            </div>
 
             {/* Featured Only Toggle */}
             <button

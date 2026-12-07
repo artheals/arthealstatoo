@@ -22,6 +22,7 @@ interface SelectedWorkItem {
   title: string;
   category: string;
   artist?: string;
+  description?: string;
   aspect: string;
 }
 
@@ -50,6 +51,7 @@ export default function Home() {
     title: string;
     category?: string;
     artist?: string;
+    description?: string;
   }>(null);
 
   const [allFeaturedWorks, setAllFeaturedWorks] = useState<SelectedWorkItem[]>(STATIC_SELECTED_WORKS);
@@ -107,6 +109,7 @@ export default function Home() {
               title: item.title,
               category: item.categoryRef?.title || item.style || "Custom Style",
               artist: item.artist?.name,
+              description: item.description,
               aspect: aspects[idx % aspects.length],
             }))
           );
@@ -921,6 +924,11 @@ export default function Home() {
                 <h3 className="font-serif text-2xl md:text-3xl text-white font-normal">
                   {selectedImage.title}
                 </h3>
+                {selectedImage.description && (
+                  <p className="font-sans text-xs md:text-sm text-zinc-400 font-light leading-relaxed max-w-2xl mt-0.5">
+                    {selectedImage.description}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-4 w-full md:w-auto">

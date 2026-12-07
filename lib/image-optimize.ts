@@ -144,6 +144,55 @@ export async function optimizeImageForUpload(
   }
 }
 
+export const MAX_SERVER_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB post-optimization server cap
+const MAX_RAW_CLIENT_BYTES = 25 * 1024 * 1024; // 25 MB pre-compression safety cap
+const ALLOWED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+export function validateClientImageFile(
+  file: File
+): { ok: true } | { ok: false; error: string } {
+  if (!file || file.size <= 0) {
+    return { ok: false, error: "Selected file is empty." };
+  }
+
+  const lowerName = file.name.toLowerCase();
+  const lowerType = (file.type || "").toLowerCase();
+
+  if (
+    lowerType === "image/heic" ||
+    lowerType === "image/heif" ||
+    lowerName.endsWith(".heic") ||
+    lowerName.endsWith(".heif")
+  ) {
+    return {
+      ok: false,
+      error:
+        "iPhone HEIC photos aren't supported directly — please export or save as JPG or PNG first.",
+    };
+  }
+
+  if (!ALLOWED_IMAGE_MIMES.has(lowerType)) {
+    return {
+      ok: false,
+      error: "Unsupported file format. Please upload a JPG, PNG, WebP, or GIF image.",
+    };
+  }
+
+  if (file.size > MAX_RAW_CLIENT_BYTES) {
+    return {
+      ok: false,
+      error: "Image is too large (over 25 MB). Please choose a smaller photo.",
+    };
+  }
+
+  return { ok: true };
+}
+
 export function formatFileBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;

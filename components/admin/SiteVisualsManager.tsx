@@ -13,7 +13,12 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { imageUrl, type SiteSettings } from "@/lib/supabase/queries";
-import { optimizeImageForUpload, formatFileBytes } from "@/lib/image-optimize";
+import {
+  optimizeImageForUpload,
+  formatFileBytes,
+  validateClientImageFile,
+  MAX_SERVER_IMAGE_BYTES,
+} from "@/lib/image-optimize";
 
 type SiteMediaSlotKey =
   | "hero"
@@ -50,7 +55,7 @@ const SITE_VISUAL_SLOTS: SlotDefinition[] = [
     key: "editorial",
     group: "homepage",
     title: "Healing Projects Feature",
-    placement: "Split-screen right photo in Healing Projects section",
+    placement: "Split-screen left photo in Healing Projects section",
     recommendedSize: "1200 × 1500 portrait (4:5)",
     aspectClass: "aspect-[4/5]",
     maxDimension: 1600,
@@ -61,8 +66,8 @@ const SITE_VISUAL_SLOTS: SlotDefinition[] = [
   {
     key: "studioHome",
     group: "homepage",
-    title: "Studio Showcase (How We Work)",
-    placement: "Right column photo in \"Built Around the Craft\" section",
+    title: "The Sanctuary (Studio Showcase)",
+    placement: "Right column photo in \"The Sanctuary — Built Around the Craft\" section",
     recommendedSize: "1200 × 1500 portrait (4:5)",
     aspectClass: "aspect-[4/5]",
     maxDimension: 1600,
@@ -122,6 +127,15 @@ export default function SiteVisualsManager({
 
   const handleUpload = async (slot: SlotDefinition, rawFile: File | null) => {
     if (!rawFile) return;
+
+    const check = validateClientImageFile(rawFile);
+    if (!check.ok) {
+      onToast(check.error);
+      const inputEl = inputRefs.current[slot.key];
+      if (inputEl) inputEl.value = "";
+      return;
+    }
+
     setBusySlot(slot.key);
 
     try {
@@ -129,6 +143,11 @@ export default function SiteVisualsManager({
         maxDimension: slot.maxDimension,
         quality: 0.88,
       });
+
+      if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+        onToast("Optimized image still exceeds the 10 MB limit. Please choose a smaller photo.");
+        return;
+      }
 
       const fd = new FormData();
       fd.append("action", "upload");
