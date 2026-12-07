@@ -856,17 +856,10 @@ export default function Home() {
             </h2>
 
             <div className="flex flex-col gap-2.5 text-zinc-300 font-sans text-xs sm:text-sm tracking-wide">
-              <a
-                href={studioMapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2.5 hover:text-white transition-colors cursor-pointer group"
-              >
+              <span className="inline-flex items-center gap-2.5">
                 <MapPin size={15} className="text-emerald-400 shrink-0" />
-                <span className="underline underline-offset-4 decoration-white/20 group-hover:decoration-white">
-                  {studioAddress}
-                </span>
-              </a>
+                <span>{studioAddress}</span>
+              </span>
               <span className="inline-flex items-center gap-2.5 text-zinc-400">
                 <Clock size={15} className="text-white/50 shrink-0" />
                 <span>{studioHours}</span>
@@ -901,7 +894,7 @@ export default function Home() {
               rel="noopener noreferrer"
               className="group inline-flex items-center gap-2.5 text-zinc-400 hover:text-white transition-colors font-sans text-[10px] tracking-[0.35em] uppercase pt-1 cursor-pointer"
             >
-              <span>Get Directions on Google Maps</span>
+              <span>Get Directions</span>
               <ExternalLink size={12} className="group-hover:translate-x-0.5 transition-transform" />
             </a>
           </div>

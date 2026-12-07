@@ -124,7 +124,6 @@ export default function StudioPage() {
           <div className="relative w-full rounded-2xl md:rounded-3xl overflow-hidden border border-white/10">
             <StudioLocationMap
               settings={settings}
-              showFloatingDirections={false}
               className="h-[340px] md:h-[520px]"
             />
           </div>

@@ -323,15 +323,9 @@ export default function InquireBookingPage() {
               )}
               <div className="flex justify-between items-center py-2 gap-4">
                 <span className="text-white/40">Studio Location</span>
-                <a
-                  href={studioMapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-white font-medium hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 text-right cursor-pointer"
-                >
-                  <span>{siteSettings?.address || "Thamel, Kathmandu, Nepal"}</span>
-                  <ExternalLink size={12} className="shrink-0" />
-                </a>
+                <span className="text-white font-medium text-right">
+                  {siteSettings?.address || "Thamel, Kathmandu, Nepal"}
+                </span>
               </div>
             </div>
 
@@ -816,7 +810,6 @@ export default function InquireBookingPage() {
 
               <StudioLocationMap
                 settings={siteSettings}
-                showFloatingDirections={false}
                 className="h-[240px] sm:h-[280px]"
               />
             </section>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, MapPin, MousePointerClick } from "lucide-react";
+import { MousePointerClick } from "lucide-react";
 import type { SiteSettings } from "@/lib/supabase/queries";
 
 export const DEFAULT_STUDIO_MAPS_URL =
@@ -29,21 +29,17 @@ export function resolveStudioEmbedUrl(settings?: SiteSettings | null): string {
 interface StudioLocationMapProps {
   settings?: SiteSettings | null;
   className?: string;
-  showFloatingDirections?: boolean;
   title?: string;
 }
 
 export default function StudioLocationMap({
   settings,
   className = "h-[360px] md:h-[460px]",
-  showFloatingDirections = true,
   title = "Art Heals Tattoo Studio Location — Thamel, Kathmandu",
 }: StudioLocationMapProps) {
   const [isInteractive, setIsInteractive] = useState(false);
 
   const embedSrc = resolveStudioEmbedUrl(settings);
-  const mapsUrl = resolveStudioMapsUrl(settings);
-  const addressLabel = settings?.address || "Thamel, Bhagwati Marg, Kathmandu";
 
   return (
     <div
@@ -70,7 +66,7 @@ export default function StudioLocationMap({
       {/* Subtle architectural vignette */}
       <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-white/10" />
 
-      {/* Scroll-safe click/tap activation overlay (prevents scroll hijacking on mobile & trackpad) */}
+      {/* Scroll-safe click/tap activation overlay (keeps Google's native Place & Reviews card unobstructed) */}
       {!isInteractive && (
         <button
           type="button"
@@ -83,28 +79,6 @@ export default function StudioLocationMap({
             <span>Tap to Explore Map</span>
           </span>
         </button>
-      )}
-
-      {/* Compact Pin Label + Direct Google Maps Link */}
-      {showFloatingDirections && (
-        <div className="absolute top-3.5 left-3.5 right-3.5 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-          <div className="inline-flex items-center gap-2 bg-black/80 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full max-w-[70%]">
-            <MapPin size={12} className="text-emerald-400 shrink-0" />
-            <span className="font-sans text-[10px] tracking-wider text-white/85 truncate">
-              {addressLabel}
-            </span>
-          </div>
-
-          <a
-            href={mapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pointer-events-auto inline-flex items-center gap-1.5 bg-white text-black hover:bg-zinc-200 px-3.5 py-2 min-h-[36px] rounded-full font-sans text-[10px] tracking-[0.2em] uppercase font-bold transition-colors shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <span>Open Maps</span>
-            <ExternalLink size={11} />
-          </a>
-        </div>
       )}
     </div>
   );
