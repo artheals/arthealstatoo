@@ -194,8 +194,10 @@ export default function PortfolioManager({
               Gallery Sub-Header Style Tabs ({categories.length})
             </span>
           </div>
-          <span className="font-sans text-[11px] text-white/40">
-            Controls tab order on <code className="font-mono text-white/60">/gallery</code> &amp; Homepage (0-photo tabs stay hidden to public visitors automatically).
+          <span className="font-sans text-[11px] text-white/45">
+            Controls tab order on{" "}
+            <code className="font-mono text-white/75 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded mx-0.5">/gallery</code>{" "}
+            and Homepage (0-photo tabs stay hidden to public visitors automatically).
           </span>
         </div>
 
