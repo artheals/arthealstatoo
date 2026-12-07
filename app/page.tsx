@@ -7,6 +7,7 @@ import { ArrowDown, ArrowRight, Clock, ExternalLink, MapPin, MessageCircle, X } 
 import { useState, useEffect } from "react";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
 import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
+import HealingStoriesCarousel from "@/components/home/HealingStoriesCarousel";
 import {
   getFeaturedArtwork,
   getAllArtwork,
@@ -62,10 +63,9 @@ export default function Home() {
   const [activeCategoryFilter, setActiveCategoryFilter] = useState("All");
   const [masters, setMasters] = useState(STATIC_MASTERS);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
-  const [featuredStory, setFeaturedStory] = useState<HealingProject | null>(null);
+  const [healingStories, setHealingStories] = useState<HealingProject[]>([]);
 
   const [heroBgImage, setHeroBgImage] = useState("/images/hero/stupa.jpg");
-  const [editorialBgImage, setEditorialBgImage] = useState("/images/healing-projects-editorial.png");
   const [studioBgImage, setStudioBgImage] = useState("/images/studio/sanctuary-architectural.png");
 
   useEffect(() => {
@@ -85,9 +85,6 @@ export default function Home() {
           setSiteSettings(settings);
           if (settings.hero_image_url || settings.heroImage) {
             setHeroBgImage(imageUrl(settings.hero_image_url || settings.heroImage, 1920));
-          }
-          if (settings.editorial_image_url || settings.editorialImage) {
-            setEditorialBgImage(imageUrl(settings.editorial_image_url || settings.editorialImage, 1200));
           }
           if (settings.studio_image_url || settings.studioImage) {
             setStudioBgImage(imageUrl(settings.studio_image_url || settings.studioImage, 1200));
@@ -141,11 +138,11 @@ export default function Home() {
       })
       .catch(() => {});
 
-    // 5. Fetch latest published Healing Project for Section 6 dynamic teaser
+    // 5. Fetch latest published Healing Projects (up to 6) for Section 6 Story Carousel
     getAllHealingProjects()
       .then((stories) => {
         if (stories && stories.length > 0) {
-          setFeaturedStory(stories[0]);
+          setHealingStories(stories.slice(0, 6));
         }
       })
       .catch(() => {});
@@ -213,25 +210,13 @@ export default function Home() {
   const studioMapsUrl = resolveStudioMapsUrl(siteSettings);
   const whatsappDigits = siteSettings?.phone ? siteSettings.phone.replace(/[^0-9]/g, "") : "";
 
-  // Healing Projects Section 6: respect explicit custom Site Visuals upload, otherwise use latest story cover
-  const hasCustomEditorialOverride = Boolean(
+  // Respect explicit custom Site Visuals upload for the lead story cover
+  const customEditorialCoverUrl =
     siteSettings?.editorial_image_url &&
-      (siteSettings.editorial_image_url.startsWith("http://") ||
-        siteSettings.editorial_image_url.startsWith("https://"))
-  );
-  const healingSectionImage = hasCustomEditorialOverride
-    ? editorialBgImage
-    : featuredStory?.cover_image_url || featuredStory?.coverImage
-    ? imageUrl(featuredStory.cover_image_url || featuredStory.coverImage, 1200)
-    : editorialBgImage;
-  const healingStoryHref = featuredStory?.slug?.current
-    ? `/healing-projects/${featuredStory.slug.current}`
-    : "/healing-projects";
-  const hasCustomStoryTitle = Boolean(
-    featuredStory?.title &&
-      featuredStory.title.trim().toLowerCase() !== "healing projects." &&
-      featuredStory.title.trim().toLowerCase() !== "healing projects"
-  );
+    (siteSettings.editorial_image_url.startsWith("http://") ||
+      siteSettings.editorial_image_url.startsWith("https://"))
+      ? siteSettings.editorial_image_url
+      : null;
 
   return (
     <div className="flex flex-col bg-black">
@@ -739,100 +724,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 6. HEALING PROJECTS: EMOTIONAL DIFFERENTIATOR (FLIPPED Z-PATTERN: PHOTO LEFT · COPY RIGHT) */}
-      <section className="bg-black border-b border-white/5 overflow-hidden">
-        <div className="grid grid-cols-1 lg:grid-cols-2 min-h-[78vh]">
-          {/* Left: Full-bleed Portrait Image */}
-          <div className="relative min-h-[55vh] lg:min-h-full overflow-hidden">
-            <motion.div
-              initial={shouldReduceMotion ? false : { scale: 1.04 }}
-              whileInView={{ scale: 1 }}
-              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-              viewport={{ once: true, margin: "-80px" }}
-              className="absolute inset-0 will-change-transform"
-            >
-              <Image
-                src={healingSectionImage}
-                alt={featuredStory?.title || "Healing Projects — Art Heals Atelier"}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-cover object-center"
-                loading="lazy"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent lg:bg-gradient-to-l lg:from-black lg:via-black/25 lg:to-transparent pointer-events-none" />
-            </motion.div>
-          </div>
-
-          {/* Right: Editorial Story Column */}
-          <div className="flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 py-20 lg:py-24">
-            <motion.span
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-              viewport={{ once: true, margin: "-80px" }}
-              className="font-sans text-[10px] tracking-[0.45em] uppercase text-zinc-400 mb-6 block font-medium"
-            >
-              {featuredStory?.subtitle
-                ? `Healing Projects · ${featuredStory.subtitle}`
-                : "Editorial Journal · Healing Stories"}
-            </motion.span>
-
-            <motion.h2
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              viewport={{ once: true, margin: "-80px" }}
-              className="font-serif text-4xl sm:text-5xl lg:text-6xl font-light italic text-white leading-[1.06] mb-8"
-            >
-              {hasCustomStoryTitle ? (
-                featuredStory?.title
-              ) : (
-                <>
-                  Healing
-                  <br />
-                  <span className="not-italic">Projects.</span>
-                </>
-              )}
-            </motion.h2>
-
-            <motion.p
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              viewport={{ once: true, margin: "-80px" }}
-              className="font-sans text-sm md:text-base text-zinc-400 leading-relaxed max-w-md mb-10 font-light"
-            >
-              {featuredStory?.excerpt ||
-                "Life lately has felt like a collection of small, quiet turning points — moments that asked us to slow down, listen, and let the body speak what the mind had been too afraid to say."}
-            </motion.p>
-
-            <motion.div
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.14, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              viewport={{ once: true, margin: "-80px" }}
-              className="flex flex-wrap items-center gap-x-8 gap-y-4"
-            >
-              <Link
-                href={healingStoryHref}
-                className="group inline-flex items-center gap-5 text-white hover:text-zinc-300 transition-colors duration-200 cursor-pointer py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-              >
-                <span className="font-sans text-[10px] tracking-[0.4em] uppercase font-bold">
-                  Read the Story
-                </span>
-                <div className="w-8 h-[1px] bg-white group-hover:w-16 transition-all duration-250 ease-out" />
-              </Link>
-
-              <Link
-                href="/healing-projects"
-                className="font-sans text-[10px] tracking-[0.3em] uppercase text-zinc-400 hover:text-white transition-colors duration-200 cursor-pointer underline underline-offset-4 decoration-white/25 hover:decoration-white py-2"
-              >
-                All Stories
-              </Link>
-            </motion.div>
-          </div>
-        </div>
-      </section>
+      {/* 6. HEALING PROJECTS: PERMANENT SECTION HEADER + EDITORIAL SPLIT CAROUSEL */}
+      <HealingStoriesCarousel
+        stories={healingStories}
+        customEditorialCoverUrl={customEditorialCoverUrl}
+      />
 
       {/* 7. FINAL BOOKING, WALK-IN & LOCATION MAP SPLIT BAND */}
       <section className="bg-zinc-950 py-24 md:py-32 px-6">
