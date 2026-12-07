@@ -22,7 +22,6 @@ import {
 
 type SiteMediaSlotKey =
   | "hero"
-  | "editorial"
   | "studioHome"
   | "studioInterior"
   | "studioWorkstation";
@@ -50,18 +49,6 @@ const SITE_VISUAL_SLOTS: SlotDefinition[] = [
     maxDimension: 1920,
     defaultUrl: "/images/hero/stupa.jpg",
     getCurrentUrl: (s) => s?.hero_image_url || "/images/hero/stupa.jpg",
-  },
-  {
-    key: "editorial",
-    group: "homepage",
-    title: "Healing Projects Feature",
-    placement: "Split-screen left photo in Healing Projects section",
-    recommendedSize: "1200 × 1500 portrait (4:5)",
-    aspectClass: "aspect-[4/5]",
-    maxDimension: 1600,
-    defaultUrl: "/images/healing-projects-editorial.png",
-    getCurrentUrl: (s) =>
-      s?.editorial_image_url || "/images/healing-projects-editorial.png",
   },
   {
     key: "studioHome",
@@ -356,7 +343,7 @@ export default function SiteVisualsManager({
             Live Page Banner Controls
           </span>
           <p className="font-sans text-xs text-white/60 leading-relaxed max-w-2xl">
-            Drop or upload any photo onto a card below to update the live website immediately. Large phone or camera photos are automatically optimized to fast WebP, and you can reset any slot back to the studio default in one click.
+            Drop or upload any photo onto a card below to update the live website immediately. Large phone or camera photos are automatically optimized to fast WebP, and you can reset any slot back to the studio default in one click. Healing Story cover photos are managed directly in the <strong className="text-white/85 font-medium">Healing Projects</strong> tab.
           </p>
         </div>
       </div>
@@ -380,7 +367,7 @@ export default function SiteVisualsManager({
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
           {homeSlots.map(renderSlotCard)}
         </div>
       </section>

@@ -10,12 +10,10 @@ import { STATIC_HEALING_PROJECTS } from "@/lib/healing-content";
 
 interface HealingStoriesCarouselProps {
   stories: HealingProject[];
-  customEditorialCoverUrl?: string | null;
 }
 
 export default function HealingStoriesCarousel({
   stories,
-  customEditorialCoverUrl,
 }: HealingStoriesCarouselProps) {
   const shouldReduceMotion = useReducedMotion();
   const [activeIndex, setActiveIndex] = useState(0);
@@ -31,15 +29,11 @@ export default function HealingStoriesCarousel({
   const activeStory = items[safeIndex];
   const hasMultiple = items.length > 1;
 
-  const getCoverSrc = (story: HealingProject, idx: number) => {
-    if (idx === 0 && customEditorialCoverUrl) {
-      return imageUrl(customEditorialCoverUrl, 1200);
-    }
-    return imageUrl(
+  const getCoverSrc = (story: HealingProject) =>
+    imageUrl(
       story.cover_image_url || story.coverImage || "/images/healing-projects-editorial.png",
       1200
     );
-  };
 
   const getStoryHref = (story: HealingProject) =>
     story.slug?.current
@@ -206,9 +200,9 @@ export default function HealingStoriesCarousel({
                 : "flex flex-col"
             }
           >
-            {items.map((story, idx) => {
+            {items.map((story) => {
               const href = getStoryHref(story);
-              const src = getCoverSrc(story, idx);
+              const src = getCoverSrc(story);
               return (
                 <article
                   key={story._id}
@@ -329,7 +323,7 @@ export default function HealingStoriesCarousel({
                   className="col-span-6 lg:col-span-7 relative overflow-hidden bg-black group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
                 >
                   <Image
-                    src={getCoverSrc(activeStory, safeIndex)}
+                    src={getCoverSrc(activeStory)}
                     alt={activeStory.title}
                     fill
                     sizes="(max-width: 1024px) 50vw, 58vw"

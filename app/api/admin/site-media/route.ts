@@ -8,14 +8,12 @@ import type { Database } from "@/types/supabase";
 
 export type SiteMediaSlotKey =
   | "hero"
-  | "editorial"
   | "studioHome"
   | "studioInterior"
   | "studioWorkstation";
 
 type SiteMediaColumn =
   | "hero_image_url"
-  | "editorial_image_url"
   | "studio_image_url"
   | "studio_page_interior_image_url"
   | "studio_page_workstation_image_url";
@@ -27,10 +25,6 @@ const SLOT_CONFIG: Record<
   hero: {
     column: "hero_image_url",
     defaultUrl: "/images/hero/stupa.jpg",
-  },
-  editorial: {
-    column: "editorial_image_url",
-    defaultUrl: "/images/healing-projects-editorial.png",
   },
   studioHome: {
     column: "studio_image_url",
@@ -71,7 +65,7 @@ export async function POST(req: Request) {
     const { data: existing, error: fetchErr } = await supabaseAdmin
       .from("site_settings")
       .select(
-        "id, hero_image_url, editorial_image_url, studio_image_url, studio_page_interior_image_url, studio_page_workstation_image_url"
+        "id, hero_image_url, studio_image_url, studio_page_interior_image_url, studio_page_workstation_image_url"
       )
       .limit(1)
       .maybeSingle();

@@ -21,7 +21,7 @@ interface MediaGalleryHubProps {
   onToggleFeatured: (artwork: Artwork) => Promise<void>;
   onRefresh: (toastMessage: string) => Promise<void>;
   onSiteMediaUpdated: (
-    slot: "hero" | "editorial" | "studioHome" | "studioInterior" | "studioWorkstation",
+    slot: "hero" | "studioHome" | "studioInterior" | "studioWorkstation",
     nextUrl: string,
     message: string
   ) => void;
@@ -127,7 +127,7 @@ export default function MediaGalleryHub({
                     : "bg-[#C5A059]/20 text-[#C5A059]"
                 }`}
               >
-                5
+                4
               </span>
             </button>
           )}

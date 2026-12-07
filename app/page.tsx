@@ -210,14 +210,6 @@ export default function Home() {
   const studioMapsUrl = resolveStudioMapsUrl(siteSettings);
   const whatsappDigits = siteSettings?.phone ? siteSettings.phone.replace(/[^0-9]/g, "") : "";
 
-  // Respect explicit custom Site Visuals upload for the lead story cover
-  const customEditorialCoverUrl =
-    siteSettings?.editorial_image_url &&
-    (siteSettings.editorial_image_url.startsWith("http://") ||
-      siteSettings.editorial_image_url.startsWith("https://"))
-      ? siteSettings.editorial_image_url
-      : null;
-
   return (
     <div className="flex flex-col bg-black">
       {/* 1. CINEMATIC HERO: FULL-BLEED STUPA WITH RESTRAINED BOTTOM EDITORIAL OVERLAY */}
@@ -725,10 +717,7 @@ export default function Home() {
       </section>
 
       {/* 6. HEALING PROJECTS: PERMANENT SECTION HEADER + EDITORIAL SPLIT CAROUSEL */}
-      <HealingStoriesCarousel
-        stories={healingStories}
-        customEditorialCoverUrl={customEditorialCoverUrl}
-      />
+      <HealingStoriesCarousel stories={healingStories} />
 
       {/* 7. FINAL BOOKING, WALK-IN & LOCATION MAP SPLIT BAND */}
       <section className="bg-zinc-950 py-24 md:py-32 px-6">

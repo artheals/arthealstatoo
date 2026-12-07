@@ -609,16 +609,15 @@ export default function CustomAdminDashboard() {
   };
 
   const handleSiteMediaUpdated = (
-    slot: "hero" | "editorial" | "studioHome" | "studioInterior" | "studioWorkstation",
+    slot: "hero" | "studioHome" | "studioInterior" | "studioWorkstation",
     nextUrl: string,
     message: string
   ) => {
     const fieldMap: Record<
-      "hero" | "editorial" | "studioHome" | "studioInterior" | "studioWorkstation",
+      "hero" | "studioHome" | "studioInterior" | "studioWorkstation",
       keyof SiteSettings
     > = {
       hero: "hero_image_url",
-      editorial: "editorial_image_url",
       studioHome: "studio_image_url",
       studioInterior: "studio_page_interior_image_url",
       studioWorkstation: "studio_page_workstation_image_url",
