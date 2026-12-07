@@ -3,10 +3,12 @@
 import { motion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { ShieldCheck, Sparkles, Zap, Dna } from "lucide-react";
+import { ShieldCheck, Sparkles, Zap, Dna, ExternalLink } from "lucide-react";
 
 import { useState, useEffect } from "react";
 import { getSiteSettings, imageUrl, type SiteSettings } from "@/lib/supabase/queries";
+import StudioStatusBadge from "@/components/StudioStatusBadge";
+import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 
 export default function StudioPage() {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
@@ -20,7 +22,7 @@ export default function StudioPage() {
   const studioName = settings?.studioName || "Art Heals Tattoo & Gallery";
   const address = settings?.address || "Thamel, Kathmandu, Nepal";
   const hours = settings?.hours || "10:00 – 20:00 DAILY";
-  const mapsUrl = settings?.googleMapsUrl || "https://www.google.com/maps/dir//Art+Heals.+Tattoo+and+Gallery,+Thamel+Bhagwati+Marg,+Kathmandu+44600,+Nepal/@27.7147954,85.3113644,17z";
+  const mapsUrl = resolveStudioMapsUrl(settings);
 
   const workstationSrc =
     settings?.studio_page_workstation_image_url || settings?.studioPageWorkstationImage;
@@ -109,45 +111,49 @@ export default function StudioPage() {
       </section>
 
       {/* Map Section */}
-      <section className="max-w-screen-xl mx-auto px-6 flex flex-col gap-8 md:gap-12">
+      <section className="max-w-screen-xl mx-auto px-6 flex flex-col gap-8 md:gap-12 w-full">
         <div className="flex flex-col gap-4">
           <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-white/40">Find Us</span>
-          <h2 className="text-3xl md:text-4xl font-serif text-white">The Studio.</h2>
-          <p className="text-white/40 font-light max-w-xl italic text-sm md:text-base">Thamel, Kathmandu. Walk-ins welcome, appointments recommended.</p>
+          <h2 className="text-3xl md:text-4xl font-serif text-white">Visit the Studio.</h2>
+          <p className="text-white/50 font-light max-w-xl italic text-sm md:text-base">
+            Thamel, Kathmandu. Walk-ins welcome, appointments recommended.
+          </p>
         </div>
 
         <div className="relative w-full flex flex-col md:block">
-          <div className="relative w-full h-[300px] md:h-[500px] rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 group">
-            <iframe
-              title="Art Heals Studio Location on Google Maps"
-              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3532.0805!2d85.3113644!3d27.7147954!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x39eb196ba72e8781%3A0xf99aa98b83f6a0b5!2sArt%20Heals.%20Tattoo%20and%20Gallery!5e0!3m2!1sen!2snp!4v1712025600000!5m2!1sen!2snp"
-              width="100%"
-              height="100%"
-              style={{ border: 0, filter: 'grayscale(1) invert(0.9) contrast(1.2)' }}
-              allowFullScreen={true}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              className="opacity-60 group-hover:opacity-100 transition-opacity duration-1000"
+          <div className="relative w-full rounded-2xl md:rounded-3xl overflow-hidden border border-white/10">
+            <StudioLocationMap
+              settings={settings}
+              showFloatingDirections={false}
+              className="h-[340px] md:h-[520px]"
             />
           </div>
 
-          <div className="relative mt-6 md:mt-0 md:absolute md:top-8 md:right-8 pro-glass p-6 md:p-8 rounded-2xl md:max-w-xs flex flex-col gap-4 md:gap-6">
-            <div className="flex flex-col gap-2">
-              <span className="font-sans text-[9px] tracking-widest uppercase text-white/40">Studio Address</span>
+          <div className="relative z-20 mt-6 md:mt-0 md:absolute md:top-8 md:right-8 pro-glass p-6 md:p-8 rounded-2xl md:max-w-xs flex flex-col gap-5">
+            <StudioStatusBadge
+              openTime={settings?.openTime}
+              closeTime={settings?.closeTime}
+              isTemporarilyClosed={settings?.isTemporarilyClosed}
+              closureReason={settings?.closureReason}
+              closedDays={settings?.closedDays}
+            />
+            <div className="flex flex-col gap-1.5">
+              <span className="font-sans text-[9px] tracking-widest uppercase text-white/45">Studio Address</span>
               <p className="font-serif text-base md:text-lg text-white leading-snug">{studioName} — {address}</p>
             </div>
-            <div className="flex flex-col gap-2">
-              <span className="font-sans text-[9px] tracking-widest uppercase text-white/40">Opening Hours</span>
-              <p className="font-sans text-xs text-white/60 tracking-widest uppercase">{hours}</p>
+            <div className="flex flex-col gap-1.5">
+              <span className="font-sans text-[9px] tracking-widest uppercase text-white/45">Opening Hours</span>
+              <p className="font-sans text-xs text-white/70 tracking-widest uppercase">{hours}</p>
             </div>
-            <Link
+            <a
               href={mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-white text-black text-[9px] font-bold tracking-[0.2em] uppercase py-4 rounded-full text-center hover:bg-white/90 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 bg-white text-black text-[10px] font-bold tracking-[0.2em] uppercase py-3.5 min-h-[44px] rounded-full hover:bg-zinc-200 transition-colors cursor-pointer"
             >
-              Find Us on Maps
-            </Link>
+              <span>Get Directions</span>
+              <ExternalLink size={12} />
+            </a>
           </div>
         </div>
       </section>

@@ -15,6 +15,8 @@ import {
   MessageSquare,
   ChevronRight,
   Sparkles,
+  MapPin,
+  ExternalLink,
 } from "lucide-react";
 import {
   getAllArtists,
@@ -23,6 +25,8 @@ import {
   type SiteSettings,
 } from "@/lib/supabase/queries";
 import { getStudioDateString, formatDateLabel } from "@/lib/slots";
+import StudioStatusBadge from "@/components/StudioStatusBadge";
+import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 
 interface SlotItem {
   id: string;
@@ -248,6 +252,7 @@ export default function InquireBookingPage() {
 
   // WhatsApp quick chat link helper
   const studioPhone = siteSettings?.phone?.replace(/[^0-9+]/g, "") || "+9779800000000";
+  const studioMapsUrl = resolveStudioMapsUrl(siteSettings);
   const whatsappUrl = bookingResult
     ? `https://wa.me/${studioPhone.replace("+", "")}?text=${encodeURIComponent(
         `Hello Art Heals Studio! I just submitted appointment request Ref: ${bookingResult.bookingRef} for ${name} on ${selectedDate} (${selectedSlot}). Looking forward to discussing the design!`
@@ -316,11 +321,17 @@ export default function InquireBookingPage() {
                   <span className="text-white font-medium">{placement}</span>
                 </div>
               )}
-              <div className="flex justify-between py-2">
+              <div className="flex justify-between items-center py-2 gap-4">
                 <span className="text-white/40">Studio Location</span>
-                <span className="text-white font-medium">
-                  {siteSettings?.address || "Thamel, Kathmandu, Nepal"}
-                </span>
+                <a
+                  href={studioMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white font-medium hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 text-right cursor-pointer"
+                >
+                  <span>{siteSettings?.address || "Thamel, Kathmandu, Nepal"}</span>
+                  <ExternalLink size={12} className="shrink-0" />
+                </a>
               </div>
             </div>
 
@@ -347,16 +358,25 @@ export default function InquireBookingPage() {
               </a>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+              <a
+                href={studioMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-white hover:bg-zinc-200 text-black px-7 py-3.5 min-h-[44px] rounded-full font-sans text-xs tracking-widest uppercase font-bold transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <MapPin size={14} />
+                <span>Get Directions</span>
+              </a>
               <Link
                 href="/"
-                className="bg-white/10 hover:bg-white/20 text-white px-8 py-3.5 rounded-full font-sans text-xs tracking-widest uppercase transition-colors cursor-pointer"
+                className="bg-white/10 hover:bg-white/20 text-white px-7 py-3.5 min-h-[44px] rounded-full font-sans text-xs tracking-widest uppercase transition-colors inline-flex items-center cursor-pointer"
               >
                 Return to Homepage
               </Link>
               <Link
                 href="/gallery"
-                className="border border-white/20 text-white px-8 py-3.5 rounded-full font-sans text-xs tracking-widest uppercase hover:border-white transition-colors cursor-pointer"
+                className="border border-white/20 text-white px-7 py-3.5 min-h-[44px] rounded-full font-sans text-xs tracking-widest uppercase hover:border-white transition-colors inline-flex items-center cursor-pointer"
               >
                 Explore Gallery
               </Link>
@@ -762,6 +782,44 @@ export default function InquireBookingPage() {
                 </div>
               </div>
             </form>
+
+            {/* Walk-In & Studio Location Card */}
+            <section className="mt-14 bg-white/[0.02] border border-white/10 rounded-3xl overflow-hidden">
+              <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10">
+                <div className="flex flex-col gap-2">
+                  <StudioStatusBadge
+                    openTime={siteSettings?.openTime}
+                    closeTime={siteSettings?.closeTime}
+                    isTemporarilyClosed={siteSettings?.isTemporarilyClosed}
+                    closureReason={siteSettings?.closureReason}
+                    closedDays={siteSettings?.closedDays}
+                  />
+                  <h2 className="font-serif text-2xl text-white">
+                    Prefer to Walk In? <span className="italic">Find Us in Thamel.</span>
+                  </h2>
+                  <p className="text-xs text-white/55 font-sans">
+                    {siteSettings?.address || "Thamel, Kathmandu, Nepal"} &middot;{" "}
+                    {siteSettings?.hours || "10:00 – 20:00 Daily"}
+                  </p>
+                </div>
+
+                <a
+                  href={studioMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 border border-white/20 hover:border-white bg-white/5 hover:bg-white/10 text-white px-5 py-3 min-h-[44px] rounded-xl font-sans text-[10px] tracking-[0.25em] uppercase font-semibold transition-colors shrink-0 cursor-pointer"
+                >
+                  <span>Get Directions</span>
+                  <ExternalLink size={12} />
+                </a>
+              </div>
+
+              <StudioLocationMap
+                settings={siteSettings}
+                showFloatingDirections={false}
+                className="h-[240px] sm:h-[280px]"
+              />
+            </section>
           </motion.div>
         )}
       </AnimatePresence>

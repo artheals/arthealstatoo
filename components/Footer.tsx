@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Camera, Mail, MapPin, MessageCircle } from "lucide-react";
+import { Camera, ExternalLink, Mail, MapPin, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getSiteSettings, type SiteSettings } from "@/lib/supabase/queries";
+import { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 
 import StudioStatusBadge from "./StudioStatusBadge";
 
@@ -24,6 +25,7 @@ export default function Footer() {
   const instagram = settings?.instagram || "https://instagram.com/artheals_tattooandgallery";
   const email = settings?.email || "Artheals.111@gmail.com";
   const phone = settings?.phone ? settings.phone.replace(/[^0-9]/g, "") : "";
+  const mapsUrl = resolveStudioMapsUrl(settings);
 
   return (
     <footer className="bg-black border-t border-white/5 py-12 md:py-24 px-6">
@@ -71,13 +73,29 @@ export default function Footer() {
 
             <Link href={`mailto:${email}`} className="cursor-pointer"><Mail className="hover:text-white transition-colors" size={20} /></Link>
           </div>
-          <div className="flex flex-col gap-3 text-white/30 text-[10px] font-sans uppercase tracking-[0.2em] leading-relaxed">
-            <div className="flex items-center gap-3">
-              <MapPin size={12} />
-              {address}
-            </div>
-            <div className="pl-6 italic">Walk-ins Welcome · Appointments Preferred</div>
-            <div className="pl-6">{hours}</div>
+          <div className="flex flex-col gap-3 text-white/40 text-[10px] font-sans uppercase tracking-[0.2em] leading-relaxed">
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex items-center gap-3 hover:text-white transition-colors cursor-pointer"
+            >
+              <MapPin size={12} className="text-emerald-400 shrink-0" />
+              <span className="underline underline-offset-4 decoration-white/20 group-hover:decoration-white">
+                {address}
+              </span>
+            </a>
+            <div className="pl-6 italic text-white/35">Walk-ins Welcome · Appointments Preferred</div>
+            <div className="pl-6 text-white/35">{hours}</div>
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pl-6 pt-1 inline-flex items-center gap-1.5 text-white/70 hover:text-white transition-colors cursor-pointer font-semibold"
+            >
+              <span>Open in Google Maps</span>
+              <ExternalLink size={11} />
+            </a>
           </div>
         </div>
       </div>

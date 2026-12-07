@@ -3,9 +3,10 @@
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, Clock, MapPin, MessageCircle, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Clock, ExternalLink, MapPin, MessageCircle, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
+import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 import {
   getFeaturedArtwork,
   getAllArtwork,
@@ -209,6 +210,7 @@ export default function Home() {
 
   const studioAddress = siteSettings?.address || "Thamel, Kathmandu, Nepal";
   const studioHours = siteSettings?.hours || "10:00 – 20:00 Daily";
+  const studioMapsUrl = resolveStudioMapsUrl(siteSettings);
   const whatsappDigits = siteSettings?.phone ? siteSettings.phone.replace(/[^0-9]/g, "") : "";
 
   // Healing Projects Section 6: respect explicit custom Site Visuals upload, otherwise use latest story cover
@@ -832,10 +834,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 7. FINAL BOOKING & WALK-IN CONVERSION BAND */}
+      {/* 7. FINAL BOOKING, WALK-IN & LOCATION MAP SPLIT BAND */}
       <section className="bg-zinc-950 py-24 md:py-32 px-6">
-        <div className="max-w-5xl mx-auto border border-white/10 bg-black/80 px-6 sm:px-12 md:px-16 py-14 md:py-20 text-center relative overflow-hidden">
-          <div className="flex flex-col items-center gap-6">
+        <div className="max-w-7xl mx-auto border border-white/10 bg-black/85 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+          {/* Left: Conversion Copy, Hours & CTAs */}
+          <div className="lg:col-span-6 p-8 sm:p-12 md:p-14 flex flex-col justify-center items-start gap-6 text-left">
             <StudioStatusBadge
               openTime={siteSettings?.openTime}
               closeTime={siteSettings?.closeTime}
@@ -848,50 +851,67 @@ export default function Home() {
               Walk-Ins Welcome &middot; Appointments Preferred
             </span>
 
-            <h2 className="font-serif text-4xl sm:text-5xl md:text-6xl font-light text-white leading-tight max-w-2xl">
+            <h2 className="font-serif text-4xl sm:text-5xl font-light text-white leading-tight">
               Ready to Start <span className="italic">Your Piece?</span>
             </h2>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-zinc-400 font-sans text-xs tracking-wider">
-              <span className="inline-flex items-center gap-2">
-                <MapPin size={14} className="text-white/60 shrink-0" />
-                <span>{studioAddress}</span>
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <Clock size={14} className="text-white/60 shrink-0" />
+            <div className="flex flex-col gap-2.5 text-zinc-300 font-sans text-xs sm:text-sm tracking-wide">
+              <a
+                href={studioMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2.5 hover:text-white transition-colors cursor-pointer group"
+              >
+                <MapPin size={15} className="text-emerald-400 shrink-0" />
+                <span className="underline underline-offset-4 decoration-white/20 group-hover:decoration-white">
+                  {studioAddress}
+                </span>
+              </a>
+              <span className="inline-flex items-center gap-2.5 text-zinc-400">
+                <Clock size={15} className="text-white/50 shrink-0" />
                 <span>{studioHours}</span>
               </span>
             </div>
 
-            <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5 w-full sm:w-auto">
+            <div className="mt-2 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 w-full">
               <Link
                 href="/inquire"
-                className="group inline-flex items-center justify-center gap-3.5 bg-white text-black px-9 py-4 min-h-[48px] font-sans text-[11px] tracking-[0.3em] uppercase font-bold hover:bg-zinc-200 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                className="group inline-flex items-center justify-center gap-3.5 bg-white text-black px-8 py-4 min-h-[48px] font-sans text-[11px] tracking-[0.3em] uppercase font-bold hover:bg-zinc-200 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
               >
                 <span>Book Your Session</span>
                 <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform duration-200" />
               </Link>
 
-              {whatsappDigits ? (
+              {whatsappDigits && (
                 <a
                   href={`https://wa.me/${whatsappDigits}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-3 border border-white/25 px-8 py-4 min-h-[48px] text-white font-sans text-[11px] tracking-[0.3em] uppercase hover:border-white hover:bg-white/10 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                  className="inline-flex items-center justify-center gap-2.5 border border-white/25 px-6 py-4 min-h-[48px] text-white font-sans text-[11px] tracking-[0.25em] uppercase hover:border-white hover:bg-white/10 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
                 >
                   <MessageCircle size={15} />
-                  <span>Chat on WhatsApp</span>
+                  <span>WhatsApp</span>
                 </a>
-              ) : (
-                <Link
-                  href="/studio"
-                  className="inline-flex items-center justify-center gap-3 border border-white/25 px-8 py-4 min-h-[48px] text-white font-sans text-[11px] tracking-[0.3em] uppercase hover:border-white hover:bg-white/10 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
-                >
-                  <span>Visit the Studio</span>
-                  <ArrowRight size={14} />
-                </Link>
               )}
             </div>
+
+            <a
+              href={studioMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex items-center gap-2.5 text-zinc-400 hover:text-white transition-colors font-sans text-[10px] tracking-[0.35em] uppercase pt-1 cursor-pointer"
+            >
+              <span>Get Directions on Google Maps</span>
+              <ExternalLink size={12} className="group-hover:translate-x-0.5 transition-transform" />
+            </a>
+          </div>
+
+          {/* Right: Interactive Dark-Styled Studio Map */}
+          <div className="lg:col-span-6 border-t lg:border-t-0 lg:border-l border-white/10">
+            <StudioLocationMap
+              settings={siteSettings}
+              className="h-[340px] sm:h-[380px] lg:h-full lg:min-h-[460px]"
+            />
           </div>
         </div>
       </section>
