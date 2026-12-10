@@ -8,6 +8,7 @@ import {
   isBookingOwnedByArtist,
 } from "@/lib/auth/requireStaff";
 import { getStudioDateString } from "@/lib/slots";
+import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
 import type { Database, Booking } from "@/types/supabase";
 
 type BookingRow = Database["public"]["Tables"]["bookings"]["Row"];
@@ -419,6 +420,11 @@ export async function POST(req: Request) {
       }
       const { error } = await supabaseAdmin.from("bookings").delete().eq("id", id);
       if (error) throw new Error(error.message);
+
+      if (booking.reference_image_url) {
+        await deleteSupabaseStorageUrl(booking.reference_image_url);
+      }
+
       return NextResponse.json({ success: true, message: "Booking permanently deleted" });
     }
 

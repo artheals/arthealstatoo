@@ -1,0 +1,1542 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import Image from "next/image";
+import { motion } from "framer-motion";
+import {
+  Plus,
+  Search,
+  X,
+  List,
+  CalendarDays,
+  CalendarCheck,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  Archive,
+  RotateCcw,
+  Trash2,
+  Edit3,
+  Sparkles,
+  RefreshCw,
+  MessageSquare,
+  Mail,
+  Phone,
+  Footprints,
+  Globe,
+  Tag,
+  AlertCircle,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  User,
+  Check,
+  Send,
+} from "lucide-react";
+import { imageUrl, type Booking, type Artist } from "@/lib/supabase/queries";
+import {
+  generateStudioSlots,
+  getStudioDateString,
+  getDayOfWeekForDate,
+  formatDateLabel,
+  shiftDateString,
+  normalizeArtistKey,
+  isSpecificArtistPreference,
+} from "@/lib/slots";
+import {
+  createWhatsAppWebLink,
+  generateWhatsAppMessage,
+  type StudioInfo,
+} from "@/lib/notifications";
+import CustomSelect from "@/components/ui/CustomSelect";
+
+export interface BookingsEngineSettings {
+  studioName: string;
+  phone: string;
+  email: string;
+  address: string;
+  googleMapsUrl: string;
+  openTime: string;
+  closeTime: string;
+  slotDuration: number;
+  bufferMinutes: number;
+  maxBookingsPerSlot: number;
+  closedDays: string[];
+  blockedDates: string[];
+  isTemporarilyClosed: boolean;
+  closureReason: string;
+}
+
+interface BookingsEngineProps {
+  bookings: Booking[];
+  artists: Artist[];
+  settings: BookingsEngineSettings;
+  isAdmin: boolean;
+  isArtist: boolean;
+  isUpdatingBooking: string | null;
+  onOpenManualBooking: (prefill?: { date?: string; slot?: string }) => void;
+  onUpdateStatus: (id: string, status: Booking["status"]) => void;
+  onEditBooking: (booking: Booking) => void;
+  onPreviewBooking: (booking: Booking) => void;
+  onArchiveBooking: (id: string) => void;
+  onRestoreBooking: (id: string) => void;
+  onDeleteBooking: (id: string) => void;
+  onExpandImage: (url: string) => void;
+}
+
+const BOOKINGS_PER_PAGE = 10;
+
+type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
+type SourceFilter = "all" | "walk-in" | "phone" | "dm" | "online";
+type DateScope = "all" | "today" | "upcoming" | "past";
+
+export default function BookingsEngine({
+  bookings,
+  artists,
+  settings,
+  isAdmin,
+  isArtist,
+  isUpdatingBooking,
+  onOpenManualBooking,
+  onUpdateStatus,
+  onEditBooking,
+  onPreviewBooking,
+  onArchiveBooking,
+  onRestoreBooking,
+  onDeleteBooking,
+  onExpandImage,
+}: BookingsEngineProps) {
+  const todayStr = getStudioDateString(0);
+
+  const [viewMode, setViewMode] = useState<"list" | "schedule">("list");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [dateScope, setDateScope] = useState<DateScope>("all");
+  const [artistFilter, setArtistFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [scheduleDate, setScheduleDate] = useState<string>(todayStr);
+
+  const updateStatusFilter = (next: StatusFilter) => {
+    setStatusFilter(next);
+    setCurrentPage(1);
+  };
+  const updateSourceFilter = (next: SourceFilter) => {
+    setSourceFilter(next);
+    setCurrentPage(1);
+  };
+  const updateDateScope = (next: DateScope) => {
+    setDateScope(next);
+    setCurrentPage(1);
+  };
+  const updateArtistFilter = (next: string) => {
+    setArtistFilter(next);
+    setCurrentPage(1);
+  };
+  const updateSearchQuery = (next: string) => {
+    setSearchQuery(next);
+    setCurrentPage(1);
+  };
+  const clearSecondaryFilters = () => {
+    setSourceFilter("all");
+    setDateScope("all");
+    setArtistFilter("all");
+    setSearchQuery("");
+    setCurrentPage(1);
+  };
+
+  const studioInfo: StudioInfo = useMemo(
+    () => ({
+      studioName: settings.studioName,
+      phone: settings.phone,
+      email: settings.email,
+      address: settings.address,
+      googleMapsUrl: settings.googleMapsUrl,
+    }),
+    [settings.studioName, settings.phone, settings.email, settings.address, settings.googleMapsUrl]
+  );
+
+  // Status counts (computed across all role-scoped bookings)
+  const activeBookings = useMemo(
+    () => bookings.filter((b) => b.isArchived !== true),
+    [bookings]
+  );
+  const archivedBookings = useMemo(
+    () => bookings.filter((b) => b.isArchived === true),
+    [bookings]
+  );
+
+  const counts = useMemo(
+    () => ({
+      all: activeBookings.length,
+      pending: activeBookings.filter((b) => b.status === "pending" || !b.status).length,
+      confirmed: activeBookings.filter((b) => b.status === "confirmed").length,
+      completed: activeBookings.filter((b) => b.status === "completed").length,
+      cancelled: activeBookings.filter((b) => b.status === "cancelled").length,
+      archived: archivedBookings.length,
+    }),
+    [activeBookings, archivedBookings]
+  );
+
+  // Deduplicated Artist Filter options
+  const artistFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of artists) {
+      if (a.name?.trim()) {
+        map.set(normalizeArtistKey(a.name), a.name.trim());
+      }
+    }
+    for (const b of bookings) {
+      if (isSpecificArtistPreference(b.preferredArtist) && b.preferredArtist) {
+        const key = normalizeArtistKey(b.preferredArtist);
+        if (!map.has(key)) map.set(key, b.preferredArtist.trim());
+      }
+    }
+    return [
+      { value: "all", label: "All Artists" },
+      { value: "__any__", label: "Any Resident (Unassigned)" },
+      ...Array.from(map.entries()).map(([key, label]) => ({ value: key, label })),
+    ];
+  }, [artists, bookings]);
+
+  // Filtered list for List View
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const base =
+      statusFilter === "archived"
+        ? archivedBookings
+        : activeBookings.filter((b) => {
+            if (statusFilter === "all") return true;
+            if (statusFilter === "pending") return b.status === "pending" || !b.status;
+            return b.status === statusFilter;
+          });
+
+    return base.filter((b) => {
+      if (sourceFilter !== "all") {
+        const src = b.bookingSource || "online";
+        if (src !== sourceFilter) return false;
+      }
+
+      if (dateScope !== "all") {
+        const d = b.requestedDate || "";
+        if (dateScope === "today" && d !== todayStr) return false;
+        if (dateScope === "upcoming" && d < todayStr) return false;
+        if (dateScope === "past" && d >= todayStr) return false;
+      }
+
+      if (!isArtist && artistFilter !== "all") {
+        if (artistFilter === "__any__") {
+          if (isSpecificArtistPreference(b.preferredArtist)) return false;
+        } else if (normalizeArtistKey(b.preferredArtist) !== artistFilter) {
+          return false;
+        }
+      }
+
+      if (q) {
+        const haystack = [
+          b.clientName,
+          b.bookingRef,
+          b.clientPhone,
+          b.clientEmail,
+          b.preferredArtist,
+          b.placement,
+          b.concept,
+          b.referredByName,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    statusFilter,
+    archivedBookings,
+    activeBookings,
+    sourceFilter,
+    dateScope,
+    todayStr,
+    isArtist,
+    artistFilter,
+    searchQuery,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / BOOKINGS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedBookings = useMemo(() => {
+    const start = (safePage - 1) * BOOKINGS_PER_PAGE;
+    return filteredBookings.slice(start, start + BOOKINGS_PER_PAGE);
+  }, [filteredBookings, safePage]);
+
+  const hasSecondaryFilters =
+    sourceFilter !== "all" ||
+    dateScope !== "all" ||
+    artistFilter !== "all" ||
+    searchQuery.trim().length > 0;
+
+  // Day Schedule computations
+  const generatedSlots = useMemo(
+    () =>
+      generateStudioSlots({
+        openTime: settings.openTime,
+        closeTime: settings.closeTime,
+        slotDuration: settings.slotDuration,
+        bufferMinutes: settings.bufferMinutes,
+      }),
+    [settings.openTime, settings.closeTime, settings.slotDuration, settings.bufferMinutes]
+  );
+
+  const scheduleDayOfWeek = getDayOfWeekForDate(scheduleDate);
+  const scheduleClosedNotice = useMemo(() => {
+    if (settings.isTemporarilyClosed) {
+      return settings.closureReason || "Studio is marked temporarily closed.";
+    }
+    if (settings.blockedDates.includes(scheduleDate)) {
+      return "This date is marked as a blocked holiday / private event.";
+    }
+    if (settings.closedDays.includes(scheduleDayOfWeek)) {
+      return `Studio is regularly closed on ${scheduleDayOfWeek}s.`;
+    }
+    return null;
+  }, [
+    settings.isTemporarilyClosed,
+    settings.closureReason,
+    settings.blockedDates,
+    settings.closedDays,
+    scheduleDate,
+    scheduleDayOfWeek,
+  ]);
+
+  const dayScheduleData = useMemo(() => {
+    const dayActive = activeBookings.filter(
+      (b) => b.requestedDate === scheduleDate && b.status !== "cancelled"
+    );
+    const dayCancelled = activeBookings.filter(
+      (b) => b.requestedDate === scheduleDate && b.status === "cancelled"
+    );
+    const presetLabels = new Set(generatedSlots.map((s) => s.label));
+
+    const bySlot: Record<string, Booking[]> = {};
+    const customOrWalkIn: Booking[] = [];
+
+    for (const b of dayActive) {
+      const slot = (b.requestedTimeSlot || "").trim();
+      if (presetLabels.has(slot)) {
+        if (!bySlot[slot]) bySlot[slot] = [];
+        bySlot[slot].push(b);
+      } else {
+        customOrWalkIn.push(b);
+      }
+    }
+
+    const pendingCount = dayActive.filter((b) => b.status === "pending" || !b.status).length;
+    const confirmedCount = dayActive.filter((b) => b.status === "confirmed").length;
+
+    return {
+      totalActive: dayActive.length,
+      pendingCount,
+      confirmedCount,
+      bySlot,
+      customOrWalkIn,
+      dayCancelled,
+    };
+  }, [activeBookings, scheduleDate, generatedSlots]);
+
+  const maxChairs = Math.max(1, settings.maxBookingsPerSlot || 2);
+
+  const buildBookingWhatsAppLink = (b: Booking) => {
+    if (!b.clientPhone) return "";
+    const status = b.status || "pending";
+    const event: "confirmed" | "cancelled" | "received" =
+      status === "confirmed"
+        ? "confirmed"
+        : status === "cancelled"
+        ? "cancelled"
+        : "received";
+
+    const message = generateWhatsAppMessage(
+      event,
+      {
+        bookingRef: b.bookingRef,
+        clientName: b.clientName,
+        clientEmail: b.clientEmail,
+        clientPhone: b.clientPhone,
+        requestedDate: b.requestedDate,
+        requestedTimeSlot: b.requestedTimeSlot,
+        preferredArtist: b.preferredArtist,
+        placement: b.placement,
+        size: b.size,
+        concept: b.concept,
+      },
+      studioInfo
+    );
+    return createWhatsAppWebLink(b.clientPhone, message);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="flex flex-col gap-8"
+    >
+      {/* Header Row */}
+      <div className="flex flex-col lg:flex-row justify-between lg:items-end gap-5">
+        <div className="flex flex-col gap-2">
+          <span className="font-sans text-[10px] uppercase tracking-[0.3em] text-emerald-400 font-semibold">
+            Studio Appointments & Pipeline
+          </span>
+          <h1 className="text-3xl md:text-5xl font-serif">
+            Studio Bookings <span className="italic">Engine.</span>
+          </h1>
+          <p className="text-white/50 font-sans text-sm font-light max-w-2xl">
+            Manage daily chair capacity, review client requests, assign resident masters, and send 1-click confirmations.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 self-start lg:self-auto">
+          {/* View Mode Switcher */}
+          <div
+            role="tablist"
+            aria-label="Booking workspace view"
+            className="inline-flex items-center p-1 rounded-xl bg-white/5 border border-white/10"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-white text-black shadow-sm"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              <List size={14} />
+              <span>List View</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "schedule"}
+              onClick={() => setViewMode("schedule")}
+              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                viewMode === "schedule"
+                  ? "bg-white text-black shadow-sm"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              <CalendarDays size={14} />
+              <span>Day Schedule</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenManualBooking()}
+            className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-black text-xs px-5 py-3 rounded-xl font-sans uppercase tracking-wider font-bold flex items-center gap-2 transition-colors shadow-lg shadow-emerald-500/20 cursor-pointer"
+          >
+            <Plus size={16} strokeWidth={2.5} />
+            <span>{isArtist ? "Book Client" : "New Manual Entry"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ================================================================ */}
+      {/* VIEW 1: DAY SCHEDULE (CHAIR BOARD)                               */}
+      {/* ================================================================ */}
+      {viewMode === "schedule" && (
+        <div className="flex flex-col gap-6">
+          {/* Date Stepper Bar */}
+          <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="Previous day"
+                onClick={() => setScheduleDate((d) => shiftDateString(d, -1))}
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setScheduleDate(todayStr)}
+                className={`min-h-[44px] px-4 rounded-xl text-xs font-sans uppercase tracking-wider font-semibold border transition-colors cursor-pointer ${
+                  scheduleDate === todayStr
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                    : "bg-white/5 text-white/70 hover:text-white border-white/10 hover:bg-white/10"
+                }`}
+              >
+                Today
+              </button>
+
+              <button
+                type="button"
+                aria-label="Next day"
+                onClick={() => setScheduleDate((d) => shiftDateString(d, 1))}
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
+
+              <input
+                type="date"
+                aria-label="Jump to date"
+                value={scheduleDate}
+                onChange={(e) => {
+                  if (e.target.value) setScheduleDate(e.target.value);
+                }}
+                className="min-h-[44px] bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs font-mono focus:outline-none cursor-pointer"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="text-left md:text-right">
+                <div className="font-serif text-lg sm:text-xl text-white">
+                  {formatDateLabel(scheduleDate, {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </div>
+                <div className="text-[11px] font-mono text-white/45 flex flex-wrap md:justify-end gap-x-3 gap-y-0.5">
+                  <span>{dayScheduleData.totalActive} active sessions</span>
+                  <span>•</span>
+                  <span className="text-emerald-400">{dayScheduleData.confirmedCount} confirmed</span>
+                  <span>•</span>
+                  <span className="text-amber-300">{dayScheduleData.pendingCount} pending</span>
+                  <span>•</span>
+                  <span>{maxChairs} chairs / slot</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Closed / Blocked Day Notice */}
+          {scheduleClosedNotice && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-center gap-3 text-xs text-amber-200">
+              <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+              <span>
+                <strong className="text-amber-300 font-semibold">Online Booking Paused:</strong>{" "}
+                {scheduleClosedNotice} Existing or manual front-desk reservations for this day are still visible below.
+              </span>
+            </div>
+          )}
+
+          {/* Slot-by-Slot Chair Rows */}
+          <div className="grid grid-cols-1 gap-4">
+            {generatedSlots.map((slot) => {
+              const slotBookings = dayScheduleData.bySlot[slot.label] || [];
+              const occupied = slotBookings.length;
+              const isFull = occupied >= maxChairs;
+              const isOverbooked = occupied > maxChairs;
+
+              return (
+                <div
+                  key={slot.id}
+                  className={`rounded-2xl border p-5 transition-colors ${
+                    isOverbooked
+                      ? "bg-rose-500/[0.04] border-rose-500/30"
+                      : isFull
+                      ? "bg-amber-500/[0.04] border-amber-500/25"
+                      : "bg-white/[0.03] border-white/10"
+                  }`}
+                >
+                  {/* Slot Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center gap-2 font-mono text-sm font-semibold text-white">
+                        <Clock size={15} className="text-emerald-400" />
+                        {slot.label}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider font-bold border ${
+                          isOverbooked
+                            ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                            : isFull
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                            : occupied > 0
+                            ? "bg-sky-500/15 text-sky-300 border-sky-500/30"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        }`}
+                      >
+                        {occupied} / {maxChairs} Chairs {isOverbooked ? "• Overbooked" : isFull ? "• Full" : "• Open"}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenManualBooking({ date: scheduleDate, slot: slot.label })
+                      }
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/5 hover:bg-emerald-500 hover:text-black text-white/80 border border-white/15 hover:border-emerald-400 text-[11px] font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Book Slot</span>
+                    </button>
+                  </div>
+
+                  {/* Bookings inside this slot */}
+                  {slotBookings.length === 0 ? (
+                    <div className="pt-4 text-xs text-white/35 font-sans flex items-center justify-between">
+                      <span>
+                        All {maxChairs} studio {maxChairs === 1 ? "chair" : "chairs"} available for this window.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {slotBookings.map((b) => {
+                        const isPending = b.status === "pending" || !b.status;
+                        const isConfirmed = b.status === "confirmed";
+                        const waLink = buildBookingWhatsAppLink(b);
+
+                        return (
+                          <div
+                            key={b._id}
+                            className="bg-black/60 border border-white/10 rounded-xl p-4 flex flex-col gap-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-serif text-lg text-white truncate">
+                                    {b.clientName}
+                                  </span>
+                                  {b.bookingRef && (
+                                    <span className="font-mono text-[10px] text-white/50 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                                      {b.bookingRef}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-white/55 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                  <span className="inline-flex items-center gap-1 text-white/80">
+                                    <User size={12} className="text-emerald-400" />
+                                    {b.preferredArtist || "Any Resident"}
+                                  </span>
+                                  {b.placement && <span>• {b.placement}</span>}
+                                  {b.size && b.size !== "Consult in Studio" && (
+                                    <span>• {b.size}</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 border ${
+                                  isPending
+                                    ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
+                                    : isConfirmed
+                                    ? "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
+                                    : "bg-white/10 text-white/75 border-white/20"
+                                }`}
+                              >
+                                {b.status || "pending"}
+                              </span>
+                            </div>
+
+                            {/* Quick inline actions */}
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                              {!isArtist && isPending && (
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingBooking === b._id}
+                                  onClick={() => onUpdateStatus(b._id, "confirmed")}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  {isUpdatingBooking === b._id ? (
+                                    <RefreshCw size={12} className="animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 size={12} />
+                                  )}
+                                  <span>Approve</span>
+                                </button>
+                              )}
+
+                              {waLink && (
+                                <a
+                                  href={waLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                                    isConfirmed
+                                      ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30"
+                                      : "bg-white/5 hover:bg-white/10 text-white/75 border-white/15"
+                                  }`}
+                                >
+                                  <MessageSquare size={12} />
+                                  <span>{isConfirmed ? "Confirm WA" : "WhatsApp"}</span>
+                                </a>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => onEditBooking(b)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/75 hover:text-white border border-white/10 text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                              >
+                                <Edit3 size={12} />
+                                <span>Edit</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Walk-Ins & Custom Time Bookings for this Date */}
+            {dayScheduleData.customOrWalkIn.length > 0 && (
+              <div className="rounded-2xl border border-sky-500/25 bg-sky-500/[0.04] p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                  <div className="flex items-center gap-2 text-sky-300 font-mono text-xs uppercase tracking-wider font-bold">
+                    <Footprints size={15} />
+                    <span>Walk-Ins & Custom Time Sessions ({dayScheduleData.customOrWalkIn.length})</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {dayScheduleData.customOrWalkIn.map((b) => {
+                    const waLink = buildBookingWhatsAppLink(b);
+                    return (
+                      <div
+                        key={b._id}
+                        className="bg-black/60 border border-white/10 rounded-xl p-4 flex flex-col gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-serif text-lg text-white">{b.clientName}</div>
+                            <div className="text-[11px] font-mono text-sky-300 mt-0.5">
+                              {b.requestedTimeSlot}
+                            </div>
+                            <div className="text-xs text-white/50 mt-0.5">
+                              {b.preferredArtist || "Any Resident"}
+                              {b.placement ? ` • ${b.placement}` : ""}
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-white/80 border border-white/15">
+                            {b.status || "pending"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                          {waLink && (
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <MessageSquare size={12} />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onEditBooking(b)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/75 hover:text-white border border-white/10 text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                          >
+                            <Edit3 size={12} />
+                            <span>Edit</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Cancelled on this date (quiet context) */}
+            {dayScheduleData.dayCancelled.length > 0 && (
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs text-white/45 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2">
+                  <XCircle size={14} className="text-rose-400/70" />
+                  <span>
+                    {dayScheduleData.dayCancelled.length} cancelled booking
+                    {dayScheduleData.dayCancelled.length > 1 ? "s" : ""} on {scheduleDate} (chairs released).
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("list");
+                    updateStatusFilter("cancelled");
+                  }}
+                  className="text-white/70 hover:text-white underline underline-offset-4 cursor-pointer"
+                >
+                  View in List
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* VIEW 2: FILTERABLE LIST VIEW WITH PAGINATION                     */}
+      {/* ================================================================ */}
+      {viewMode === "list" && (
+        <div className="flex flex-col gap-6">
+          {/* Status Filter Tabs (SVG Icons — Zero Emojis) */}
+          <div className="flex flex-wrap gap-2 pb-3 border-b border-white/10 font-sans">
+            {(
+              [
+                { id: "all", label: "All Active", count: counts.all, icon: CalendarCheck, iconColor: "text-white/70" },
+                { id: "pending", label: "Pending Review", count: counts.pending, icon: Clock, iconColor: "text-amber-400" },
+                { id: "confirmed", label: "Confirmed", count: counts.confirmed, icon: CheckCircle2, iconColor: "text-emerald-400" },
+                { id: "completed", label: "Completed", count: counts.completed, icon: Check, iconColor: "text-white/60" },
+                { id: "cancelled", label: "Cancelled", count: counts.cancelled, icon: XCircle, iconColor: "text-rose-400" },
+                { id: "archived", label: "Archived", count: counts.archived, icon: Archive, iconColor: "text-[#C5A059]" },
+              ] as const
+            ).map((f) => {
+              const Icon = f.icon;
+              const isSelected = statusFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  data-testid={`booking-filter-${f.id}`}
+                  onClick={() => updateStatusFilter(f.id)}
+                  className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 ${
+                    isSelected
+                      ? f.id === "archived"
+                        ? "bg-[#C5A059] text-black font-bold shadow-md shadow-[#C5A059]/20"
+                        : "bg-white text-black font-bold shadow-md"
+                      : f.id === "archived"
+                      ? "bg-[#C5A059]/10 text-[#C5A059] hover:bg-[#C5A059]/20 border border-[#C5A059]/20"
+                      : "bg-white/5 text-white/65 hover:text-white hover:bg-white/10 border border-white/5"
+                  }`}
+                >
+                  <Icon
+                    size={14}
+                    className={isSelected ? "text-black" : f.iconColor}
+                  />
+                  <span>{f.label}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] ${
+                      isSelected
+                        ? "bg-black/20 text-black font-extrabold"
+                        : "bg-white/10 text-white/65"
+                    }`}
+                  >
+                    {f.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search, Date Scope, Artist & Channel Controls */}
+          <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-4 flex flex-col gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+              {/* Instant Search Input */}
+              <div className={`relative ${isArtist ? "lg:col-span-7" : "lg:col-span-5"}`}>
+                <Search
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  aria-label="Search bookings"
+                  placeholder="Search client, ref (AH-...), phone, email..."
+                  value={searchQuery}
+                  onChange={(e) => updateSearchQuery(e.target.value)}
+                  className="w-full min-h-[42px] bg-black/60 border border-white/15 focus:border-white/40 rounded-xl pl-10 pr-9 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => updateSearchQuery("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white p-1 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {/* Date Scope Pills */}
+              <div
+                className={`flex flex-wrap items-center gap-1.5 ${
+                  isArtist ? "lg:col-span-5 lg:justify-end" : "lg:col-span-4"
+                }`}
+              >
+                {(
+                  [
+                    { id: "all", label: "All Dates" },
+                    { id: "today", label: "Today" },
+                    { id: "upcoming", label: "Upcoming" },
+                    { id: "past", label: "Past" },
+                  ] as const
+                ).map((scope) => (
+                  <button
+                    key={scope.id}
+                    type="button"
+                    onClick={() => updateDateScope(scope.id)}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-sans uppercase tracking-wider transition-colors cursor-pointer border ${
+                      dateScope === scope.id
+                        ? "bg-white/20 text-white font-semibold border-white/30"
+                        : "bg-black/40 text-white/50 border-white/10 hover:text-white"
+                    }`}
+                  >
+                    {scope.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Artist Filter (Admin / Manager only) */}
+              {!isArtist && (
+                <div className="lg:col-span-3">
+                  <CustomSelect
+                    compact
+                    ariaLabel="Filter bookings by artist"
+                    options={artistFilterOptions}
+                    value={artistFilter}
+                    onChange={updateArtistFilter}
+                    placeholder="All Artists"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Channel Filter Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs font-sans">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-white/40 text-[10px] uppercase tracking-widest mr-1 font-mono">
+                  Channel:
+                </span>
+                {(
+                  [
+                    { id: "all", label: "All Channels", icon: null },
+                    { id: "walk-in", label: "Walk-ins", icon: Footprints },
+                    { id: "phone", label: "Phone Calls", icon: Phone },
+                    { id: "dm", label: "WhatsApp / DM", icon: MessageSquare },
+                    { id: "online", label: "Online Web", icon: Globe },
+                  ] as const
+                ).map((s) => {
+                  const Icon = s.icon;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => updateSourceFilter(s.id)}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 border ${
+                        sourceFilter === s.id
+                          ? "bg-white/20 text-white font-semibold border-white/30"
+                          : "bg-white/5 text-white/50 border-white/5 hover:text-white"
+                      }`}
+                    >
+                      {Icon && <Icon size={12} />}
+                      <span>{s.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-3 text-[11px] font-mono text-white/45">
+                <span>
+                  {filteredBookings.length} booking{filteredBookings.length === 1 ? "" : "s"}
+                </span>
+                {hasSecondaryFilters && (
+                  <button
+                    type="button"
+                    onClick={clearSecondaryFilters}
+                    className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Archived Explainer Banner */}
+          {statusFilter === "archived" && (
+            <div className="bg-[#C5A059]/10 border border-[#C5A059]/20 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-white/80">
+              <div className="flex items-center gap-2.5">
+                <Archive size={16} className="text-[#C5A059] shrink-0" />
+                <span>
+                  Archived bookings are stored for studio records but hidden from active booking views and release appointment slots. You can restore them anytime or delete them permanently.
+                </span>
+              </div>
+              <span className="text-[10px] text-[#C5A059] uppercase tracking-wider font-mono font-semibold shrink-0">
+                {counts.archived} Archived Records
+              </span>
+            </div>
+          )}
+
+          {/* Bookings Cards */}
+          <div className="flex flex-col gap-6">
+            {paginatedBookings.map((b) => {
+              const isArchived = b.isArchived === true;
+              const isPending = (b.status === "pending" || !b.status) && !isArchived;
+              const isConfirmed = b.status === "confirmed" && !isArchived;
+              const isCompleted = b.status === "completed" && !isArchived;
+              const isCancelled = b.status === "cancelled" && !isArchived;
+
+              const waLink = buildBookingWhatsAppLink(b);
+
+              return (
+                <div
+                  key={b._id}
+                  data-testid={`booking-card-${b._id}`}
+                  data-booking-client={b.clientName}
+                  className={`border p-6 md:p-8 rounded-3xl flex flex-col gap-6 transition-colors ${
+                    isArchived
+                      ? "bg-[#0d0d0d]/90 border-[#C5A059]/30 hover:border-[#C5A059]/50"
+                      : "bg-white/[0.03] border-white/10 hover:border-white/20"
+                  }`}
+                >
+                  {/* Card Header: Name, Ref, Source & Status Badges */}
+                  <div className="flex flex-wrap justify-between items-start gap-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-serif text-2xl md:text-3xl font-light text-white">
+                          {b.clientName}
+                        </span>
+                        {b.bookingRef && (
+                          <span className="font-mono text-xs text-white/55 bg-black/60 px-3 py-1 rounded-full border border-white/10">
+                            {b.bookingRef}
+                          </span>
+                        )}
+                        {/* Source Channel Badge (Lucide Icons) */}
+                        {b.bookingSource === "walk-in" ? (
+                          <span className="px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold tracking-wider uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30 inline-flex items-center gap-1.5">
+                            <Footprints size={11} />
+                            <span>Walk-in</span>
+                          </span>
+                        ) : b.bookingSource === "phone" ? (
+                          <span className="px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold tracking-wider uppercase bg-purple-500/20 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1.5">
+                            <Phone size={11} />
+                            <span>Phone Call</span>
+                          </span>
+                        ) : b.bookingSource === "dm" ? (
+                          <span className="px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold tracking-wider uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1.5">
+                            <MessageSquare size={11} />
+                            <span>WhatsApp / DM</span>
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full font-sans text-[10px] font-medium tracking-wider uppercase bg-white/5 text-white/55 border border-white/10 inline-flex items-center gap-1.5">
+                            <Globe size={11} />
+                            <span>Online</span>
+                          </span>
+                        )}
+                        {/* Referred By Staff Badge */}
+                        {(b.referredByName || b.referredByEmail) && (
+                          <span
+                            data-testid="referred-by-badge"
+                            className="px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1.5"
+                          >
+                            <Tag size={11} />
+                            <span>Ref: {b.referredByName || b.referredByEmail}</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-white/40 font-sans">
+                        Submitted on{" "}
+                        {b.submittedAt
+                          ? new Date(b.submittedAt).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "Recent"}
+                        {b.isArchived && b.archivedAt && (
+                          <span className="text-[#C5A059] ml-2 font-medium">
+                            • Archived on{" "}
+                            {new Date(b.archivedAt).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {isArchived ? (
+                        <span className="px-3.5 py-1.5 rounded-full font-sans text-[10px] font-bold tracking-widest uppercase flex items-center gap-1.5 bg-[#C5A059]/20 text-[#C5A059] border border-[#C5A059]/30">
+                          <Archive size={12} />
+                          <span>Archived</span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`px-3.5 py-1.5 rounded-full font-sans text-[10px] font-bold tracking-widest uppercase flex items-center gap-1.5 ${
+                            isPending
+                              ? "bg-amber-400/20 text-amber-300 border border-amber-400/30"
+                              : isConfirmed
+                              ? "bg-emerald-400/20 text-emerald-300 border border-emerald-400/30"
+                              : isCompleted
+                              ? "bg-white/10 text-white/80 border border-white/20"
+                              : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                          }`}
+                        >
+                          {isPending && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                          )}
+                          {isConfirmed && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          )}
+                          <span>{b.status || "pending"}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Session Information Grid */}
+                  <div className="bg-black/60 border border-white/10 rounded-2xl p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-sans">
+                    <div>
+                      <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
+                        Session Date
+                      </span>
+                      <span className="text-white font-medium text-sm flex items-center gap-1.5">
+                        <CalendarCheck size={14} className="text-emerald-400 shrink-0" />
+                        <span>{b.requestedDate}</span>
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
+                        Time Slot
+                      </span>
+                      <span className="text-white font-medium text-sm flex items-center gap-1.5">
+                        <Clock size={14} className="text-white/60 shrink-0" />
+                        <span>{b.requestedTimeSlot}</span>
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
+                        Master Artist
+                      </span>
+                      <span className="text-white font-medium text-sm">
+                        {b.preferredArtist || "Any Resident"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
+                        Placement / Size
+                      </span>
+                      <span className="text-white font-medium text-sm">
+                        {b.placement || "Custom Placement"}
+                        {b.size && b.size !== "Consult in Studio" && b.size !== "Custom"
+                          ? ` • ${b.size}`
+                          : ""}
+                      </span>
+                    </div>
+
+                    {/* Referral Attribution Highlight */}
+                    {(b.referredByName || b.referredByEmail) && (
+                      <div className="col-span-full pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-white/45 text-[11px] font-mono flex items-center gap-1.5">
+                          <Tag size={12} className="text-amber-400 shrink-0" />
+                          <span>Attributed Staff Referrer:</span>
+                          <strong className="text-amber-300 font-semibold">
+                            {b.referredByName || "Staff"}
+                          </strong>
+                          {b.referredByEmail && (
+                            <span className="text-white/40">({b.referredByEmail})</span>
+                          )}
+                        </span>
+                        <span className="text-[10px] uppercase font-mono tracking-wider text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                          Commission Active
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Contact Details & 1-Click WhatsApp Confirmation */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 text-xs font-sans text-white/75">
+                    <div className="flex flex-wrap gap-4 items-center">
+                      {b.clientEmail ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Mail size={13} className="text-white/45" />
+                          <span>{b.clientEmail}</span>
+                        </span>
+                      ) : (
+                        <span className="text-white/30 italic">No email on file</span>
+                      )}
+                      {b.clientPhone ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone size={13} className="text-white/45" />
+                          <span>{b.clientPhone}</span>
+                        </span>
+                      ) : (
+                        <span className="text-white/30 italic">No phone on file</span>
+                      )}
+                    </div>
+
+                    {waLink && (
+                      <a
+                        href={waLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`min-h-[38px] px-4 py-2 rounded-xl font-sans text-[11px] tracking-wider uppercase font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                          isConfirmed
+                            ? "bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-500/40 shadow-sm"
+                            : "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                        }`}
+                      >
+                        {isConfirmed ? <Send size={13} /> : <MessageSquare size={13} />}
+                        <span>
+                          {isConfirmed ? "Send Confirmation on WhatsApp" : "WhatsApp Client"}
+                        </span>
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Concept & Reference Photo */}
+                  {b.concept && (
+                    <div className="flex flex-col gap-2">
+                      <span className="text-[10px] uppercase tracking-widest text-white/40 font-sans">
+                        Tattoo Concept & Idea
+                      </span>
+                      <p className="text-white/80 font-sans text-xs bg-black/40 p-4 rounded-xl border border-white/5 font-light leading-relaxed">
+                        &ldquo;{b.concept}&rdquo;
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Health / Skin Notes */}
+                  {b.healthNotes && (
+                    <div className="flex flex-col gap-2">
+                      <span className="text-[10px] uppercase tracking-widest text-amber-400/80 font-sans flex items-center gap-1.5">
+                        <AlertCircle size={12} /> Client Health & Skin Notes
+                      </span>
+                      <p className="text-amber-200/90 font-sans text-xs bg-amber-500/10 p-4 rounded-xl border border-amber-500/20 font-light leading-relaxed">
+                        {b.healthNotes}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Internal Admin Notes (if present) */}
+                  {b.adminNotes && (
+                    <div className="text-xs text-white/60 bg-white/[0.03] px-4 py-2.5 rounded-xl border border-white/10">
+                      <span className="text-[10px] uppercase tracking-widest text-white/40 font-mono mr-2">
+                        Atelier Notes:
+                      </span>
+                      <span>{b.adminNotes}</span>
+                    </div>
+                  )}
+
+                  {/* Reference Image Thumbnail */}
+                  {(b.reference_image_url || b.referenceImage) && (
+                    <div className="flex items-center gap-3">
+                      <span className="text-[10px] uppercase tracking-widest text-white/40 font-sans">
+                        Client Reference Photo:
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Inspect client reference photo"
+                        onClick={() =>
+                          onExpandImage(imageUrl(b.reference_image_url || b.referenceImage, 1200))
+                        }
+                        className="relative w-14 h-14 rounded-xl overflow-hidden border border-white/20 cursor-pointer hover:border-white/50 transition-colors"
+                      >
+                        <Image
+                          src={imageUrl(b.reference_image_url || b.referenceImage, 200)}
+                          alt="Client reference"
+                          fill
+                          className="object-cover"
+                        />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Action Buttons Toolbar */}
+                  <div className="flex flex-wrap justify-between items-center gap-3 pt-4 border-t border-white/10 font-sans text-xs">
+                    {isArchived ? (
+                      <div className="flex flex-wrap justify-between items-center w-full gap-3">
+                        <div className="flex items-center gap-2">
+                          {!isArtist && (
+                            <button
+                              type="button"
+                              onClick={() => onRestoreBooking(b._id)}
+                              className="min-h-[40px] bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md shadow-emerald-500/20"
+                              data-testid={`restore-booking-${b._id}`}
+                            >
+                              <RotateCcw size={14} />
+                              <span>Restore (Redo)</span>
+                            </button>
+                          )}
+                          <span className="text-[11px] text-white/40 font-sans hidden sm:inline">
+                            Status was:{" "}
+                            <strong className="text-white/70 uppercase">
+                              {b.status || "pending"}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onPreviewBooking(b)}
+                            className="min-h-[40px] bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/15 px-3.5 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                            title="Inspect client notification preview"
+                          >
+                            <Sparkles size={13} className="text-amber-400" />
+                            <span>Payload</span>
+                          </button>
+
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteBooking(b._id)}
+                              className="min-h-[40px] bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 px-3.5 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                              title="Permanently delete booking from database"
+                              data-testid={`delete-archived-booking-${b._id}`}
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete Permanently</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap justify-between items-center w-full gap-3">
+                        {isArtist ? (
+                          /* Resident Artist Controls: Informative status badge + Edit Details only */
+                          <div className="flex flex-wrap items-center gap-3">
+                            {isPending && (
+                              <span className="text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
+                                <Clock size={13} className="text-amber-400" />
+                                <span>Awaiting Admin Approval</span>
+                              </span>
+                            )}
+                            {isConfirmed && (
+                              <span className="text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
+                                <CheckCircle2 size={13} className="text-emerald-400" />
+                                <span>Confirmed by Studio</span>
+                              </span>
+                            )}
+                            {isCompleted && (
+                              <span className="text-xs font-medium text-white/70 bg-white/5 border border-white/10 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
+                                <CheckCircle2 size={13} className="text-white/50" />
+                                <span>Session Finished</span>
+                              </span>
+                            )}
+                            {isCancelled && (
+                              <span className="text-xs font-medium text-rose-300 bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
+                                <X size={13} className="text-rose-400" />
+                                <span>Cancelled</span>
+                              </span>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => onEditBooking(b)}
+                              className="min-h-[40px] bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 px-4 py-2 rounded-xl text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                              title="Edit client details, session date/time, or tattoo specifications"
+                              data-testid={`artist-edit-booking-${b._id}`}
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit Details</span>
+                            </button>
+                          </div>
+                        ) : (
+                          /* Admin / Manager Controls */
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isPending && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingBooking === b._id}
+                                  onClick={() => onUpdateStatus(b._id, "confirmed")}
+                                  className="min-h-[40px] bg-emerald-500 hover:bg-emerald-400 text-black px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 shadow-md"
+                                >
+                                  {isUpdatingBooking === b._id ? (
+                                    <RefreshCw size={13} className="animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 size={14} />
+                                  )}
+                                  <span>Approve & Confirm</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingBooking === b._id}
+                                  onClick={() => onUpdateStatus(b._id, "cancelled")}
+                                  className="min-h-[40px] text-red-400/80 hover:text-red-300 px-4 py-2 rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer"
+                                >
+                                  Decline
+                                </button>
+                              </>
+                            )}
+
+                            {isConfirmed && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingBooking === b._id}
+                                  onClick={() => onUpdateStatus(b._id, "completed")}
+                                  className="min-h-[40px] bg-white/15 hover:bg-white/25 text-white px-4 py-2 rounded-xl text-xs font-medium uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
+                                >
+                                  <CheckCircle2 size={13} />
+                                  <span>Mark Completed</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingBooking === b._id}
+                                  onClick={() => onUpdateStatus(b._id, "cancelled")}
+                                  className="min-h-[40px] text-red-400/80 hover:text-red-300 px-3 py-2 text-xs uppercase tracking-wider transition-colors cursor-pointer"
+                                >
+                                  Cancel Session
+                                </button>
+                              </>
+                            )}
+
+                            {isCompleted && (
+                              <span className="text-[11px] text-white/40 uppercase tracking-widest font-mono flex items-center gap-1.5">
+                                <CheckCircle2 size={13} className="text-white/60" /> Session Finished
+                              </span>
+                            )}
+
+                            {isCancelled && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateStatus(b._id, "pending")}
+                                className="min-h-[40px] text-white/60 hover:text-white px-3 py-2 text-xs uppercase tracking-wider cursor-pointer"
+                              >
+                                Reopen as Pending
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => onEditBooking(b)}
+                              className="min-h-[40px] bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/15 px-3.5 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                              title="Edit client details, session date/time, assigned artist, or tattoo specifications"
+                              data-testid={`admin-edit-booking-${b._id}`}
+                            >
+                              <Edit3 size={13} />
+                              <span>Edit Details</span>
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onPreviewBooking(b)}
+                            className="min-h-[40px] bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/15 px-3.5 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                            title="Inspect formatted client email & WhatsApp message"
+                          >
+                            <Sparkles size={13} className="text-amber-400" />
+                            <span>Preview Notification</span>
+                          </button>
+
+                          {!isArtist && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onArchiveBooking(b._id)}
+                                className="min-h-[40px] bg-[#C5A059]/10 hover:bg-[#C5A059]/20 text-[#C5A059] border border-[#C5A059]/30 px-3 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                                title="Archive booking (frees up slot and moves to archives)"
+                                data-testid={`archive-booking-${b._id}`}
+                              >
+                                <Archive size={13} />
+                                <span>Archive</span>
+                              </button>
+
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteBooking(b._id)}
+                                  className="min-h-[40px] min-w-[40px] flex items-center justify-center text-white/35 hover:text-red-400 p-2 transition-colors cursor-pointer rounded-lg hover:bg-red-500/10"
+                                  title="Permanently delete booking record"
+                                  data-testid={`delete-booking-${b._id}`}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {filteredBookings.length === 0 && (
+              <div className="text-center py-20 text-white/35 font-sans text-xs uppercase tracking-widest border border-dashed border-white/10 rounded-2xl flex flex-col gap-4 items-center">
+                <CalendarCheck size={32} className="text-white/20" />
+                <span>
+                  {statusFilter === "archived"
+                    ? "No bookings currently archived."
+                    : hasSecondaryFilters
+                    ? "No bookings match your active search or filters."
+                    : "No active bookings matching this filter."}
+                </span>
+                {hasSecondaryFilters && (
+                  <button
+                    type="button"
+                    onClick={clearSecondaryFilters}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+                  >
+                    Reset Search & Filters
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Numbered Pagination (Only visible when > 10 matching bookings) */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="Bookings pagination"
+              className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-white/10"
+            >
+              <span className="text-xs font-mono text-white/45">
+                Showing {(safePage - 1) * BOOKINGS_PER_PAGE + 1}–
+                {Math.min(safePage * BOOKINGS_PER_PAGE, filteredBookings.length)} of{" "}
+                {filteredBookings.length} bookings
+              </span>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <ChevronLeft size={14} />
+                  <span>Prev</span>
+                </button>
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    aria-current={safePage === pageNum ? "page" : undefined}
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`min-h-[40px] min-w-[40px] px-3 rounded-xl text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      safePage === pageNum
+                        ? "bg-white text-black border-white"
+                        : "bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span>Next</span>
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </nav>
+          )}
+        </div>
+      )}
+    </motion.div>
+  );
+}

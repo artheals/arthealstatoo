@@ -1,10 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Edit3, Calendar, Check, AlertCircle, User, ShieldAlert } from "lucide-react";
+import {
+  X,
+  Edit3,
+  Calendar,
+  Check,
+  AlertCircle,
+  AlertTriangle,
+  User,
+  ShieldAlert,
+} from "lucide-react";
 import type { Booking } from "@/types/supabase";
-import { DEFAULT_STUDIO_SLOTS, getStudioDateString } from "@/lib/slots";
+import {
+  DEFAULT_STUDIO_SLOTS,
+  getStudioDateString,
+  detectSlotConflicts,
+} from "@/lib/slots";
 
 interface EditBookingModalProps {
   isOpen: boolean;
@@ -13,6 +26,9 @@ interface EditBookingModalProps {
   onSuccess: (updatedBooking: Booking) => void;
   isArtist?: boolean;
   slotOptions?: string[];
+  artists?: { id: string; name: string }[];
+  existingBookings?: Booking[];
+  maxBookingsPerSlot?: number;
 }
 
 const PLACEMENT_PILLS = [
@@ -40,6 +56,9 @@ export default function EditBookingModal({
   onSuccess,
   isArtist = false,
   slotOptions,
+  artists = [],
+  existingBookings = [],
+  maxBookingsPerSlot = 2,
 }: EditBookingModalProps) {
   const slots =
     slotOptions && slotOptions.length > 0 ? slotOptions : DEFAULT_STUDIO_SLOTS;
@@ -53,6 +72,7 @@ export default function EditBookingModal({
   );
   const [customSlot, setCustomSlot] = useState("");
   const [isCustomSlot, setIsCustomSlot] = useState(false);
+  const [preferredArtist, setPreferredArtist] = useState("Any Available Artist");
   const [placement, setPlacement] = useState("");
   const [size, setSize] = useState("");
   const [concept, setConcept] = useState("");
@@ -60,6 +80,27 @@ export default function EditBookingModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const uniqueArtistNames = useMemo(() => {
+    const names = Array.from(
+      new Map(
+        artists
+          .filter((a) => a.name?.trim())
+          .map((a) => [a.name.trim().toLowerCase(), a.name.trim()])
+      ).values()
+    );
+    const current = booking?.preferredArtist?.trim();
+    if (
+      current &&
+      current !== "Any Available Artist" &&
+      current !== "Any Resident" &&
+      current !== "Guest Artist" &&
+      !names.some((n) => n.toLowerCase() === current.toLowerCase())
+    ) {
+      names.unshift(current);
+    }
+    return names;
+  }, [artists, booking?.preferredArtist]);
 
   useEffect(() => {
     if (booking && isOpen) {
@@ -79,6 +120,7 @@ export default function EditBookingModal({
         setIsCustomSlot(true);
       }
 
+      setPreferredArtist(booking.preferredArtist || "Any Available Artist");
       setPlacement(booking.placement || "");
       setSize(booking.size || "");
       setConcept(booking.concept || "");
@@ -87,6 +129,20 @@ export default function EditBookingModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booking, isOpen]);
+
+  const activeTimeSlot = isCustomSlot ? customSlot.trim() : requestedTimeSlot;
+  const conflict = useMemo(
+    () =>
+      detectSlotConflicts({
+        bookings: existingBookings,
+        date: requestedDate,
+        slotLabel: activeTimeSlot,
+        preferredArtist,
+        maxCapacity: maxBookingsPerSlot,
+        excludeBookingId: booking?._id,
+      }),
+    [existingBookings, requestedDate, activeTimeSlot, preferredArtist, maxBookingsPerSlot, booking?._id]
+  );
 
   // Body scroll lock & Escape dismissal
   useEffect(() => {
@@ -137,6 +193,7 @@ export default function EditBookingModal({
           clientEmail: clientEmail.trim() || null,
           requestedDate,
           requestedTimeSlot: timeSlot,
+          ...(!isArtist ? { preferredArtist } : {}),
           placement: placement.trim() || null,
           size: size.trim() || null,
           concept: concept.trim() || null,
@@ -409,6 +466,69 @@ export default function EditBookingModal({
                     )}
                   </div>
                 </div>
+
+                {/* Assigned Resident Master (Editable for Admin / Manager) */}
+                {!isArtist && (
+                  <div className="space-y-1.5 pt-2 border-t border-white/10">
+                    <label
+                      htmlFor="edit-booking-artist"
+                      className="text-white/50 text-[10px] uppercase tracking-wider font-medium block"
+                    >
+                      Assigned Resident Master
+                    </label>
+                    <select
+                      id="edit-booking-artist"
+                      value={preferredArtist}
+                      onChange={(e) => setPreferredArtist(e.target.value)}
+                      className="w-full bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none cursor-pointer"
+                    >
+                      <option value="Any Available Artist" className="bg-zinc-950">
+                        Any Available Resident Master
+                      </option>
+                      {uniqueArtistNames.map((name) => (
+                        <option key={name} value={name} className="bg-zinc-950">
+                          {name} (Resident Master)
+                        </option>
+                      ))}
+                      <option value="Guest Artist" className="bg-zinc-950">
+                        Visiting Guest Artist
+                      </option>
+                    </select>
+                  </div>
+                )}
+
+                {/* Live Schedule / Artist Conflict Warning (Non-blocking for front desk) */}
+                {conflict.hasConflict && (
+                  <div
+                    role="status"
+                    className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5"
+                  >
+                    <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1 leading-relaxed">
+                      {conflict.artistConflicts.length > 0 && (
+                        <p>
+                          <strong className="text-amber-300 font-semibold">Artist Conflict:</strong>{" "}
+                          {preferredArtist} already has {conflict.artistConflicts.length} active booking
+                          {conflict.artistConflicts.length > 1 ? "s" : ""} in this slot (
+                          {conflict.artistConflicts
+                            .map((c) => c.clientName || c.bookingRef || "Client")
+                            .join(", ")}
+                          ).
+                        </p>
+                      )}
+                      {conflict.isStudioFull && (
+                        <p>
+                          <strong className="text-amber-300 font-semibold">Chair Capacity Full:</strong>{" "}
+                          {conflict.totalInSlot}/{conflict.maxCapacity} chairs are already occupied on{" "}
+                          {requestedDate} ({activeTimeSlot}).
+                        </p>
+                      )}
+                      <p className="text-[11px] text-amber-200/70">
+                        You can still save to override if you are intentionally adjusting chairs.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Tattoo Placement & Size */}

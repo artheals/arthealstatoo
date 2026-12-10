@@ -1,10 +1,13 @@
 /**
- * Shared studio slot & Nepal timezone helpers.
+ * Shared studio slot, Nepal timezone, and calendar export helpers.
  * Single source of truth used by `/api/booking/available-slots`, `/api/booking/create`,
  * `ManualBookingModal`, `EditBookingModal`, and `/inquire`.
  */
 
 export const STUDIO_TIMEZONE = "Asia/Kathmandu";
+export const STUDIO_UTC_OFFSET_MINUTES = 5 * 60 + 45; // UTC+05:45 (Nepal Standard Time, no DST)
+export const MAX_ADVANCE_BOOKING_DAYS = 90;
+export const SAME_DAY_LEAD_MINUTES = 30;
 
 export interface StudioSlotConfig {
   openTime?: string | null;
@@ -18,6 +21,8 @@ export interface GeneratedSlot {
   label: string;
   startTime: string;
   endTime: string;
+  startMinutes: number;
+  endMinutes: number;
 }
 
 export function formatMinutesTo12H(totalMinutes: number): string {
@@ -29,7 +34,10 @@ export function formatMinutesTo12H(totalMinutes: number): string {
   return `${hours12}:${minuteStr} ${period}`;
 }
 
-export function parseTimeToMinutes(timeStr: string | null | undefined, defaultMinutes: number): number {
+export function parseTimeToMinutes(
+  timeStr: string | null | undefined,
+  defaultMinutes: number
+): number {
   if (!timeStr) return defaultMinutes;
   const parts = timeStr.split(":");
   if (parts.length < 2) return defaultMinutes;
@@ -42,11 +50,26 @@ export function parseTimeToMinutes(timeStr: string | null | undefined, defaultMi
 }
 
 /**
+ * Returns current time of day in minutes since midnight in Kathmandu local time (`Asia/Kathmandu`).
+ */
+export function getStudioCurrentMinutes(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: STUDIO_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+/**
  * Returns YYYY-MM-DD in Kathmandu local time (`Asia/Kathmandu`, UTC+05:45).
  */
 export function getStudioDateString(offsetDays = 0): string {
   const now = new Date();
-  // Format today's date in studio timezone first, then shift in UTC calendar days
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: STUDIO_TIMEZONE,
     year: "numeric",
@@ -93,6 +116,50 @@ export function formatDateLabel(
 }
 
 /**
+ * Returns true if the booking targets a specific named resident/guest artist rather than "Any Resident".
+ */
+export function isSpecificArtistPreference(artist?: string | null): boolean {
+  if (!artist) return false;
+  const norm = artist.trim().toLowerCase();
+  if (!norm) return false;
+  return !(
+    norm === "any" ||
+    norm === "any resident" ||
+    norm === "any resident master" ||
+    norm === "any available artist" ||
+    norm === "any available resident master" ||
+    norm === "guest artist"
+  );
+}
+
+export function normalizeArtistKey(artist?: string | null): string {
+  return (artist || "").replace(/^master\s+/i, "").trim().toLowerCase();
+}
+
+/**
+ * Parses a slot label like "10:00 AM – 12:00 PM" into minutes from midnight.
+ */
+export function parseSlotRangeMinutes(
+  label: string
+): { startMinutes: number; endMinutes: number } | null {
+  const match = label.match(
+    /(\d{1,2}):(\d{2})\s*(AM|PM)\s*[–-]\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i
+  );
+  if (!match) return null;
+
+  const toMins = (hStr: string, mStr: string, period: string) => {
+    let h = parseInt(hStr, 10) % 12;
+    if (period.toUpperCase() === "PM") h += 12;
+    return h * 60 + parseInt(mStr, 10);
+  };
+
+  return {
+    startMinutes: toMins(match[1], match[2], match[3]),
+    endMinutes: toMins(match[4], match[5], match[6]),
+  };
+}
+
+/**
  * Generates deterministic studio time slots matching `/api/booking/available-slots`.
  * Guards against zero/negative durations to prevent infinite loops and preserves `bufferMinutes === 0`.
  */
@@ -111,7 +178,7 @@ export function generateStudioSlots(config: StudioSlotConfig = {}): GeneratedSlo
 
   const slots: GeneratedSlot[] = [];
   let cursor = openMinutes;
-  const maxIterations = 48; // Defensive upper bound
+  const maxIterations = 48;
 
   while (cursor + slotDuration <= closeMinutes && slots.length < maxIterations) {
     const slotStart = cursor;
@@ -123,6 +190,8 @@ export function generateStudioSlots(config: StudioSlotConfig = {}): GeneratedSlo
       label: `${startTime} – ${endTime}`,
       startTime,
       endTime,
+      startMinutes: slotStart,
+      endMinutes: slotEnd,
     });
     cursor = slotEnd + bufferMinutes;
   }
@@ -131,3 +200,175 @@ export function generateStudioSlots(config: StudioSlotConfig = {}): GeneratedSlo
 }
 
 export const DEFAULT_STUDIO_SLOTS: string[] = generateStudioSlots().map((s) => s.label);
+
+/**
+ * Builds UTC timestamps (`YYYYMMDDTHHMMSSZ`), Google Calendar link, and RFC-5545 `.ics` file
+ * for a Kathmandu-timezone studio appointment.
+ */
+export function buildBookingCalendarData(params: {
+  bookingRef: string;
+  date: string; // YYYY-MM-DD
+  slotLabel: string;
+  artist: string;
+  studioName: string;
+  address: string;
+  placement?: string;
+}) {
+  const [y, m, d] = params.date.split("-").map(Number);
+  const parsedRange = parseSlotRangeMinutes(params.slotLabel) ?? {
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+  };
+
+  // Convert Asia/Kathmandu local minutes to exact UTC timestamps
+  const startUtcMs =
+    Date.UTC(y, (m || 1) - 1, d || 1, 0, parsedRange.startMinutes - STUDIO_UTC_OFFSET_MINUTES);
+  const endUtcMs =
+    Date.UTC(y, (m || 1) - 1, d || 1, 0, parsedRange.endMinutes - STUDIO_UTC_OFFSET_MINUTES);
+
+  const fmtUtc = (ms: number) =>
+    new Date(ms)
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
+
+  const startStamp = fmtUtc(startUtcMs);
+  const endStamp = fmtUtc(endUtcMs);
+  const nowStamp = fmtUtc(Date.now());
+
+  const title = `Tattoo Session — ${params.studioName}`;
+  const detailsLines = [
+    `Booking Reference: ${params.bookingRef}`,
+    `Artist: ${params.artist}`,
+    params.placement ? `Placement: ${params.placement}` : null,
+    `Time (Kathmandu): ${params.slotLabel}`,
+    "",
+    "Pre-session reminder: arrive 15 mins early, eat a full meal beforehand, hydrate well, and avoid alcohol 48 hours prior.",
+  ].filter((line): line is string => line !== null);
+  const detailsText = detailsLines.join("\n");
+
+  const googleCalendarUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
+    title
+  )}&dates=${startStamp}/${endStamp}&details=${encodeURIComponent(
+    detailsText
+  )}&location=${encodeURIComponent(params.address)}`;
+
+  const escapeIcs = (str: string) =>
+    str
+      .replace(/\\/g, "\\\\")
+      .replace(/\n/g, "\\n")
+      .replace(/,/g, "\\,")
+      .replace(/;/g, "\\;");
+
+  const icsContent = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Art Heals Tattoo Studio//Booking Engine//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${params.bookingRef}@arthealstattoo.com`,
+    `DTSTAMP:${nowStamp}`,
+    `DTSTART:${startStamp}`,
+    `DTEND:${endStamp}`,
+    `SUMMARY:${escapeIcs(title)}`,
+    `DESCRIPTION:${escapeIcs(detailsText)}`,
+    `LOCATION:${escapeIcs(params.address)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  return {
+    googleCalendarUrl,
+    icsContent,
+    icsFilename: `art-heals-${params.bookingRef.toLowerCase()}.ics`,
+  };
+}
+
+/**
+ * Timezone-safe date offset helper for YYYY-MM-DD strings (no local TZ off-by-one).
+ */
+export function shiftDateString(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + deltaDays));
+  const ny = utcDate.getUTCFullYear();
+  const nm = String(utcDate.getUTCMonth() + 1).padStart(2, "0");
+  const nd = String(utcDate.getUTCDate()).padStart(2, "0");
+  return `${ny}-${nm}-${nd}`;
+}
+
+export interface SlotConflictBookingLike {
+  _id?: string;
+  clientName?: string;
+  bookingRef?: string;
+  requestedDate?: string;
+  requestedTimeSlot?: string;
+  preferredArtist?: string;
+  status?: string;
+  isArchived?: boolean;
+}
+
+export interface SlotConflictSummary {
+  totalInSlot: number;
+  maxCapacity: number;
+  isStudioFull: boolean;
+  artistConflicts: SlotConflictBookingLike[];
+  slotBookings: SlotConflictBookingLike[];
+  hasConflict: boolean;
+}
+
+/**
+ * Checks whether placing a booking into `date` + `slotLabel` (optionally with a specific artist)
+ * conflicts with active (non-archived, pending/confirmed) studio bookings.
+ */
+export function detectSlotConflicts(params: {
+  bookings: SlotConflictBookingLike[];
+  date: string;
+  slotLabel: string;
+  preferredArtist?: string;
+  maxCapacity?: number;
+  excludeBookingId?: string;
+}): SlotConflictSummary {
+  const maxCapacity = Math.max(1, params.maxCapacity ?? 2);
+  const targetSlot = params.slotLabel.trim();
+
+  if (!params.date || !targetSlot) {
+    return {
+      totalInSlot: 0,
+      maxCapacity,
+      isStudioFull: false,
+      artistConflicts: [],
+      slotBookings: [],
+      hasConflict: false,
+    };
+  }
+
+  const slotBookings = params.bookings.filter((b) => {
+    if (params.excludeBookingId && b._id === params.excludeBookingId) return false;
+    if (b.isArchived === true) return false;
+    if (b.status === "cancelled" || b.status === "completed") return false;
+    return (
+      b.requestedDate === params.date &&
+      (b.requestedTimeSlot || "").trim() === targetSlot
+    );
+  });
+
+  const isStudioFull = slotBookings.length >= maxCapacity;
+
+  let artistConflicts: SlotConflictBookingLike[] = [];
+  if (isSpecificArtistPreference(params.preferredArtist)) {
+    const targetArtistKey = normalizeArtistKey(params.preferredArtist);
+    artistConflicts = slotBookings.filter(
+      (b) => normalizeArtistKey(b.preferredArtist) === targetArtistKey
+    );
+  }
+
+  return {
+    totalInSlot: slotBookings.length,
+    maxCapacity,
+    isStudioFull,
+    artistConflicts,
+    slotBookings,
+    hasConflict: isStudioFull || artistConflicts.length > 0,
+  };
+}

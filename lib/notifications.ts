@@ -425,3 +425,99 @@ export async function dispatchNotification(
     timestamp: new Date().toISOString(),
   };
 }
+
+/**
+ * Generates an internal Studio Owner Alert Email whenever a new online booking arrives.
+ */
+export function generateStudioNewBookingAlertEmail(
+  data: BookingNotificationData,
+  studio: StudioInfo = DEFAULT_STUDIO
+) {
+  const subject = `New Booking Request [${data.bookingRef || "Art Heals"}] — ${data.clientName}`;
+  const clientWaLink = createWhatsAppWebLink(
+    data.clientPhone,
+    `Hi ${data.clientName}, thank you for requesting a session (${data.bookingRef}) at ${studio.studioName || "Art Heals"} on ${data.requestedDate} (${data.requestedTimeSlot})!`
+  );
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#09090b;color:#f4f4f5;margin:0;padding:32px 16px;">
+  <div style="max-width:560px;margin:0 auto;background:#121215;border:1px solid #27272a;border-radius:16px;padding:32px;">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.25em;color:#10b981;font-weight:700;margin-bottom:8px;">
+      New Online Booking Request
+    </div>
+    <h1 style="font-size:22px;font-weight:400;margin:0 0 18px;color:#ffffff;">
+      ${escapeHtml(data.clientName)} &bull; ${escapeHtml(data.bookingRef || "Pending")}
+    </h1>
+    <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:18px;font-size:13px;line-height:1.7;">
+      <div><strong>Date:</strong> ${escapeHtml(data.requestedDate)}</div>
+      <div><strong>Time Slot:</strong> ${escapeHtml(data.requestedTimeSlot)}</div>
+      <div><strong>Artist:</strong> ${escapeHtml(data.preferredArtist || "Any Resident")}</div>
+      <div><strong>Placement / Size:</strong> ${escapeHtml(data.placement || "Consult")} &bull; ${escapeHtml(data.size || "Consult")}</div>
+      <div><strong>Email:</strong> ${escapeHtml(data.clientEmail || "Not provided")}</div>
+      <div><strong>Phone / WhatsApp:</strong> ${escapeHtml(data.clientPhone || "Not provided")}</div>
+      ${data.concept ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #27272a;"><strong>Concept:</strong> ${escapeHtml(data.concept)}</div>` : ""}
+    </div>
+    <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap;">
+      <a href="https://arthealstattoo.com/admin" style="display:inline-block;background:#ffffff;color:#000000;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">
+        Review in Admin Desk
+      </a>
+      ${
+        clientWaLink
+          ? `<a href="${escapeHtml(clientWaLink)}" style="display:inline-block;background:#10b981;color:#000000;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">WhatsApp Client</a>`
+          : ""
+      }
+    </div>
+  </div>
+</body>
+</html>
+  `.trim();
+
+  return { subject, html };
+}
+
+/**
+ * Dispatches an email alert to the studio inbox when `RESEND_API_KEY` is configured.
+ * Silently returns preview mode when Resend is not yet connected.
+ */
+export async function dispatchStudioAlertEmail(
+  data: BookingNotificationData,
+  studio: StudioInfo = DEFAULT_STUDIO
+) {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  const recipient = (process.env.STUDIO_ALERT_EMAIL || studio.email || "").trim();
+  const fromEmail =
+    process.env.RESEND_FROM_EMAIL || "Art Heals Studio <onboarding@resend.dev>";
+
+  const { subject, html } = generateStudioNewBookingAlertEmail(data, studio);
+
+  if (!resendApiKey || !recipient) {
+    return { deliveredLive: false, to: recipient, subject };
+  }
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${resendApiKey}`,
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [recipient],
+        reply_to: data.clientEmail?.trim() || undefined,
+        subject,
+        html,
+      }),
+    });
+    return { deliveredLive: res.ok, to: recipient, subject };
+  } catch (err) {
+    console.error("Studio alert email delivery failed:", err);
+    return { deliveredLive: false, to: recipient, subject };
+  }
+}

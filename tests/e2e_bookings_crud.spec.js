@@ -80,7 +80,7 @@ test.describe('Art Heals — Bookings Engine CRUD E2E Test', () => {
     await expect(page.locator('text=Booking moved to archives')).toBeVisible({ timeout: 10000 });
 
     // Switch to "Archived" filter tab
-    const archivedFilterBtn = page.locator('button:has-text("📦 Archived")').first();
+    const archivedFilterBtn = page.locator('[data-testid="booking-filter-archived"], button:has-text("Archived")').first();
     await archivedFilterBtn.click();
 
     // ─── 5. RESTORE BOOKING ──────────────────────────────────────

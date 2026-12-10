@@ -3,8 +3,13 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getClientIp, checkRateLimit, slotQueryLimiter } from "@/lib/ratelimit";
 import {
   getStudioDateString,
+  getStudioCurrentMinutes,
   getDayOfWeekForDate,
   generateStudioSlots,
+  isSpecificArtistPreference,
+  normalizeArtistKey,
+  MAX_ADVANCE_BOOKING_DAYS,
+  SAME_DAY_LEAD_MINUTES,
 } from "@/lib/slots";
 
 export async function GET(req: Request) {
@@ -20,7 +25,8 @@ export async function GET(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const date = searchParams.get("date"); // YYYY-MM-DD
+    const date = (searchParams.get("date") || "").trim(); // YYYY-MM-DD
+    const requestedArtist = (searchParams.get("artist") || "").trim();
 
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return NextResponse.json(
@@ -29,8 +35,10 @@ export async function GET(req: Request) {
       );
     }
 
-    // 1. Check if date is in the past (in Kathmandu studio local time)
+    // 1. Check past dates & 90-day advance booking window (in Kathmandu local time)
     const today = getStudioDateString(0);
+    const maxBookingDate = getStudioDateString(MAX_ADVANCE_BOOKING_DAYS);
+
     if (date < today) {
       return NextResponse.json({
         date,
@@ -41,13 +49,21 @@ export async function GET(req: Request) {
       });
     }
 
+    if (date > maxBookingDate) {
+      return NextResponse.json({
+        date,
+        isClosed: true,
+        reason: `Online bookings are open up to ${MAX_ADVANCE_BOOKING_DAYS} days in advance. Reach out on WhatsApp for future dates.`,
+        slots: [],
+      });
+    }
+
     // 2. Fetch studio schedule & active bookings via server-only admin client
-    // (Allows `bookings` table to stay locked down against anon SELECT queries)
     const [settingsRes, bookingsRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
-        .select("requested_time_slot, status")
+        .select("requested_time_slot, preferred_artist, status")
         .eq("requested_date", date)
         .in("status", ["pending", "confirmed"])
         .eq("is_archived", false),
@@ -85,7 +101,7 @@ export async function GET(req: Request) {
       });
     }
 
-    // 3. Calculate time slots with shared generator (preserves buffer_minutes === 0)
+    // 3. Calculate time slots with live same-day Kathmandu cutoff & per-artist conflict check
     const maxCapacity = Math.max(1, settings?.max_bookings_per_slot ?? 2);
     const baseSlots = generateStudioSlots({
       openTime: settings?.open_time,
@@ -94,25 +110,53 @@ export async function GET(req: Request) {
       bufferMinutes: settings?.buffer_minutes,
     });
 
+    const isToday = date === today;
+    const cutoffMinutes = isToday ? getStudioCurrentMinutes() + SAME_DAY_LEAD_MINUTES : -1;
+    const filterBySpecificArtist = isSpecificArtistPreference(requestedArtist);
+    const targetArtistKey = normalizeArtistKey(requestedArtist);
+
     const bookingCountsBySlot: Record<string, number> = {};
+    const artistBookedSlots = new Set<string>();
+
     for (const b of bookingsRes.data || []) {
-      const slot = b.requested_time_slot;
-      bookingCountsBySlot[slot] = (bookingCountsBySlot[slot] || 0) + 1;
+      const slotLabel = b.requested_time_slot;
+      bookingCountsBySlot[slotLabel] = (bookingCountsBySlot[slotLabel] || 0) + 1;
+
+      if (
+        filterBySpecificArtist &&
+        normalizeArtistKey(b.preferred_artist) === targetArtistKey
+      ) {
+        artistBookedSlots.add(slotLabel);
+      }
     }
 
     const generatedSlots = baseSlots.map((slot) => {
       const bookedCount = bookingCountsBySlot[slot.label] || 0;
+      const isPastSlot = isToday && slot.startMinutes < cutoffMinutes;
+      const artistBooked = artistBookedSlots.has(slot.label);
+      const studioFull = bookedCount >= maxCapacity;
+
+      let unavailableReason: "passed" | "artist_booked" | "studio_full" | null = null;
+      if (isPastSlot) unavailableReason = "passed";
+      else if (artistBooked) unavailableReason = "artist_booked";
+      else if (studioFull) unavailableReason = "studio_full";
+
       return {
         ...slot,
-        available: bookedCount < maxCapacity,
+        available: !isPastSlot && !artistBooked && !studioFull,
         capacity: maxCapacity,
         bookedCount,
+        remainingChairs: Math.max(0, maxCapacity - bookedCount),
+        artistBooked,
+        isPastSlot,
+        unavailableReason,
       };
     });
 
     return NextResponse.json({
       date,
       dayOfWeek,
+      artist: filterBySpecificArtist ? requestedArtist : "Any Resident",
       isClosed: false,
       slots: generatedSlots,
       studioHours: `${settings?.open_time || "10:00"} – ${settings?.close_time || "20:00"}`,

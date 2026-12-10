@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -12,11 +12,16 @@ import {
   Calendar,
   Check,
   AlertCircle,
+  AlertTriangle,
   Sparkles,
   ShieldAlert,
 } from "lucide-react";
 import type { Booking } from "@/lib/supabase/queries";
-import { DEFAULT_STUDIO_SLOTS, getStudioDateString } from "@/lib/slots";
+import {
+  DEFAULT_STUDIO_SLOTS,
+  getStudioDateString,
+  detectSlotConflicts,
+} from "@/lib/slots";
 
 interface ManualBookingModalProps {
   isOpen: boolean;
@@ -24,6 +29,10 @@ interface ManualBookingModalProps {
   onSuccess: (booking: Booking) => void;
   artists?: { id: string; name: string }[];
   slotOptions?: string[];
+  initialDate?: string;
+  initialSlot?: string;
+  existingBookings?: Booking[];
+  maxBookingsPerSlot?: number;
   currentUser?: {
     id?: string;
     name: string;
@@ -56,6 +65,10 @@ export default function ManualBookingModal({
   onSuccess,
   artists = [],
   slotOptions,
+  initialDate,
+  initialSlot,
+  existingBookings = [],
+  maxBookingsPerSlot = 2,
   currentUser = null,
 }: ManualBookingModalProps) {
   const slots =
@@ -96,20 +109,35 @@ export default function ManualBookingModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset form state every time the modal opens or user role changes
+  // Reset form state every time the modal opens, prefill changes, or user role changes
   useEffect(() => {
     if (!isOpen) return;
 
     const artistMode = currentUser?.role === "artist";
-    setSource(artistMode ? "dm" : "walk-in");
+    const hasPrefillSlot = Boolean(initialSlot && initialSlot.trim());
+    setSource(artistMode ? "dm" : hasPrefillSlot ? "phone" : "walk-in");
     setClientName("");
     setClientPhone("");
     setClientEmail("");
-    setRequestedDate(getStudioDateString(0));
-    setSlotType(artistMode ? "scheduled" : "immediate");
-    setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
-    setCustomSlot("");
-    setIsCustomSlot(false);
+    setRequestedDate(initialDate || getStudioDateString(0));
+    setSlotType(artistMode || hasPrefillSlot ? "scheduled" : "immediate");
+
+    if (hasPrefillSlot && initialSlot) {
+      if (slots.includes(initialSlot)) {
+        setSelectedSlot(initialSlot);
+        setIsCustomSlot(false);
+        setCustomSlot("");
+      } else {
+        setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
+        setCustomSlot(initialSlot);
+        setIsCustomSlot(true);
+      }
+    } else {
+      setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
+      setCustomSlot("");
+      setIsCustomSlot(false);
+    }
+
     setPreferredArtist(
       artistMode ? currentUser?.name || "Any Available Artist" : "Any Available Artist"
     );
@@ -122,7 +150,43 @@ export default function ManualBookingModal({
     setAdminNotes("");
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, currentUser?.id, currentUser?.role, currentUser?.name, currentUser?.email]);
+  }, [
+    isOpen,
+    initialDate,
+    initialSlot,
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.name,
+    currentUser?.email,
+  ]);
+
+  const activeScheduledSlot =
+    slotType === "scheduled"
+      ? isCustomSlot && customSlot.trim()
+        ? customSlot.trim()
+        : selectedSlot
+      : "";
+
+  const conflict = useMemo(
+    () =>
+      slotType === "scheduled"
+        ? detectSlotConflicts({
+            bookings: existingBookings,
+            date: requestedDate,
+            slotLabel: activeScheduledSlot,
+            preferredArtist,
+            maxCapacity: maxBookingsPerSlot,
+          })
+        : null,
+    [
+      slotType,
+      existingBookings,
+      requestedDate,
+      activeScheduledSlot,
+      preferredArtist,
+      maxBookingsPerSlot,
+    ]
+  );
 
   // Body scroll lock & Escape dismissal
   useEffect(() => {
@@ -507,6 +571,39 @@ export default function ManualBookingModal({
                     )}
                   </div>
                 </div>
+
+                {/* Live Slot / Artist Conflict Warning (Non-blocking for front-desk override) */}
+                {conflict?.hasConflict && (
+                  <div
+                    role="status"
+                    className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5"
+                  >
+                    <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1 leading-relaxed">
+                      {conflict.artistConflicts.length > 0 && (
+                        <p>
+                          <strong className="text-amber-300 font-semibold">Artist Conflict:</strong>{" "}
+                          {preferredArtist} already has {conflict.artistConflicts.length} active booking
+                          {conflict.artistConflicts.length > 1 ? "s" : ""} in this slot (
+                          {conflict.artistConflicts
+                            .map((c) => c.clientName || c.bookingRef || "Client")
+                            .join(", ")}
+                          ).
+                        </p>
+                      )}
+                      {conflict.isStudioFull && (
+                        <p>
+                          <strong className="text-amber-300 font-semibold">Chair Capacity Full:</strong>{" "}
+                          {conflict.totalInSlot}/{conflict.maxCapacity} chairs are already booked for{" "}
+                          {requestedDate} ({activeScheduledSlot}).
+                        </p>
+                      )}
+                      <p className="text-[11px] text-amber-200/70">
+                        Front-desk override is allowed if you are intentionally adding an extra chair.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Resident Artist Choice */}

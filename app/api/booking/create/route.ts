@@ -1,12 +1,20 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { dispatchNotification } from "@/lib/notifications";
+import {
+  dispatchNotification,
+  dispatchStudioAlertEmail,
+} from "@/lib/notifications";
 import { getClientIp, checkRateLimit, bookingCreationLimiter } from "@/lib/ratelimit";
 import {
   getStudioDateString,
+  getStudioCurrentMinutes,
   getDayOfWeekForDate,
   generateStudioSlots,
+  isSpecificArtistPreference,
+  normalizeArtistKey,
+  MAX_ADVANCE_BOOKING_DAYS,
+  SAME_DAY_LEAD_MINUTES,
 } from "@/lib/slots";
 import { validateImageFile } from "@/lib/upload";
 
@@ -95,6 +103,7 @@ export async function POST(req: Request) {
     }
 
     const today = getStudioDateString(0);
+    const maxBookingDate = getStudioDateString(MAX_ADVANCE_BOOKING_DAYS);
     if (requestedDate < today) {
       return NextResponse.json(
         { error: "Selected appointment date is in the past. Please choose a future date." },
@@ -102,12 +111,21 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Validate studio open schedule, valid slot & capacity via server admin client
+    if (requestedDate > maxBookingDate) {
+      return NextResponse.json(
+        {
+          error: `Online bookings are open up to ${MAX_ADVANCE_BOOKING_DAYS} days in advance. Please contact us on WhatsApp for dates further ahead.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 2. Validate studio open schedule, valid slot, same-day cutoff, per-artist & studio capacity
     const [settingsRes, existingRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
-        .select("id, requested_time_slot, status")
+        .select("id, requested_time_slot, preferred_artist, status")
         .eq("requested_date", requestedDate)
         .in("status", ["pending", "confirmed"])
         .eq("is_archived", false),
@@ -148,22 +166,52 @@ export async function POST(req: Request) {
       bufferMinutes: settings?.buffer_minutes,
     });
 
-    if (
-      validSlots.length > 0 &&
-      !validSlots.some((s) => s.label === requestedTimeSlot)
-    ) {
+    const matchedSlot = validSlots.find((s) => s.label === requestedTimeSlot);
+
+    if (validSlots.length > 0 && !matchedSlot) {
       return NextResponse.json(
         { error: "The selected time slot is not valid for this date. Please refresh slots." },
         { status: 400 }
       );
     }
 
-    const maxCapacity = Math.max(1, settings?.max_bookings_per_slot ?? 2);
-    const slotCount = (existingRes.data || []).filter(
-      (b) => b.requested_time_slot === requestedTimeSlot
-    ).length;
+    // Enforce same-day cutoff (Asia/Kathmandu live time + 30-min prep lead buffer)
+    if (
+      requestedDate === today &&
+      matchedSlot &&
+      matchedSlot.startMinutes < getStudioCurrentMinutes() + SAME_DAY_LEAD_MINUTES
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This time slot has already passed or starts within 30 minutes. Please pick a later slot or walk in directly.",
+        },
+        { status: 409 }
+      );
+    }
 
-    if (slotCount >= maxCapacity) {
+    const activeSlotBookings = (existingRes.data || []).filter(
+      (b) => b.requested_time_slot === requestedTimeSlot
+    );
+
+    // Per-artist conflict guard (prevents double-booking the exact same artist)
+    if (isSpecificArtistPreference(artist)) {
+      const targetArtistKey = normalizeArtistKey(artist);
+      const artistConflict = activeSlotBookings.some(
+        (b) => normalizeArtistKey(b.preferred_artist) === targetArtistKey
+      );
+      if (artistConflict) {
+        return NextResponse.json(
+          {
+            error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Resident Master.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const maxCapacity = Math.max(1, settings?.max_bookings_per_slot ?? 2);
+    if (activeSlotBookings.length >= maxCapacity) {
       return NextResponse.json(
         {
           error:
@@ -249,29 +297,31 @@ export async function POST(req: Request) {
       throw new Error(insertErrorMessage);
     }
 
-    // 5. Dispatch notification after DB insert succeeds
-    const notifResult = await dispatchNotification(
-      "received",
-      {
-        bookingRef,
-        clientName: name,
-        clientEmail: email,
-        clientPhone: phone,
-        requestedDate,
-        requestedTimeSlot,
-        preferredArtist: artist,
-        placement,
-        size,
-        concept,
-      },
-      {
-        studioName: settings?.studio_name,
-        phone: settings?.phone ?? undefined,
-        email: settings?.email ?? undefined,
-        address: settings?.address ?? undefined,
-        googleMapsUrl: settings?.google_maps_url ?? undefined,
-      }
-    );
+    // 5. Dispatch client receipt + studio owner alert email (if Resend configured)
+    const bookingNotifData = {
+      bookingRef,
+      clientName: name,
+      clientEmail: email,
+      clientPhone: phone,
+      requestedDate,
+      requestedTimeSlot,
+      preferredArtist: artist,
+      placement,
+      size,
+      concept,
+    };
+    const studioNotifInfo = {
+      studioName: settings?.studio_name,
+      phone: settings?.phone ?? undefined,
+      email: settings?.email ?? undefined,
+      address: settings?.address ?? undefined,
+      googleMapsUrl: settings?.google_maps_url ?? undefined,
+    };
+
+    const [notifResult] = await Promise.all([
+      dispatchNotification("received", bookingNotifData, studioNotifInfo),
+      dispatchStudioAlertEmail(bookingNotifData, studioNotifInfo).catch(() => null),
+    ]);
 
     const notificationPayload = {
       event: "received",

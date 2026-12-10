@@ -18,6 +18,10 @@ import {
   Sparkles,
   MapPin,
   ExternalLink,
+  Calendar,
+  Copy,
+  Check,
+  Download,
 } from "lucide-react";
 import {
   getAllArtists,
@@ -25,7 +29,18 @@ import {
   type Artist,
   type SiteSettings,
 } from "@/lib/supabase/queries";
-import { getStudioDateString, formatDateLabel } from "@/lib/slots";
+import {
+  getStudioDateString,
+  formatDateLabel,
+  MAX_ADVANCE_BOOKING_DAYS,
+  buildBookingCalendarData,
+} from "@/lib/slots";
+import {
+  validateClientImageFile,
+  optimizeImageForUpload,
+  MAX_SERVER_IMAGE_BYTES,
+  formatFileBytes,
+} from "@/lib/image-optimize";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
 import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 
@@ -37,7 +52,16 @@ interface SlotItem {
   available: boolean;
   capacity: number;
   bookedCount: number;
+  remainingChairs?: number;
+  unavailableReason?: "passed" | "artist_booked" | "studio_full" | null;
 }
+
+const SIZE_OPTIONS = [
+  "Small (<10cm)",
+  "Medium (10–15cm)",
+  "Large (15–20cm)",
+  "Full Day / Sleeve",
+];
 
 const PLACEMENT_OPTIONS = [
   "Forearm",
@@ -60,8 +84,13 @@ function InquireBookingContent() {
   const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Resident");
   const [concept, setConcept] = useState("");
   const [placement, setPlacement] = useState("");
+  const [size, setSize] = useState("");
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
+  const [referenceNote, setReferenceNote] = useState("");
+  const [referenceError, setReferenceError] = useState("");
+  const [isOptimizingRef, setIsOptimizingRef] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
 
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [selectedSlot, setSelectedSlot] = useState<string>("");
@@ -111,7 +140,7 @@ function InquireBookingContent() {
       .catch(() => {});
   }, [initialArtistParam]);
 
-  // Fetch slots whenever selectedDate changes
+  // Fetch artist-aware live slots whenever selectedDate OR selectedArtist changes
   useEffect(() => {
     if (!selectedDate) {
       setAvailableSlots([]);
@@ -122,17 +151,27 @@ function InquireBookingContent() {
     let active = true;
     setSlotsLoading(true);
     setDayClosedReason(null);
-    setSelectedSlot("");
 
-    fetch(`/api/booking/available-slots?date=${selectedDate}`)
+    const params = new URLSearchParams({ date: selectedDate });
+    if (selectedArtist && selectedArtist !== "Any Resident") {
+      params.set("artist", selectedArtist);
+    }
+
+    fetch(`/api/booking/available-slots?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;
         if (data.isClosed) {
           setDayClosedReason(data.reason || "Studio is closed on this date");
           setAvailableSlots([]);
+          setSelectedSlot("");
         } else {
-          setAvailableSlots(data.slots || []);
+          const nextSlots: SlotItem[] = data.slots || [];
+          setAvailableSlots(nextSlots);
+          // Preserve currently selected slot only if it remains open for this artist
+          setSelectedSlot((prev) =>
+            nextSlots.some((s) => s.label === prev && s.available) ? prev : ""
+          );
         }
       })
       .catch((err) => {
@@ -147,7 +186,7 @@ function InquireBookingContent() {
     return () => {
       active = false;
     };
-  }, [selectedDate]);
+  }, [selectedDate, selectedArtist]);
 
   // Revoke object URL on unmount
   useEffect(() => {
@@ -158,20 +197,50 @@ function InquireBookingContent() {
     };
   }, [referencePreview]);
 
-  // Handle reference image selection
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setReferenceFile(file);
+  // Handle reference image selection with client validation + WebP auto-optimization
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    setReferenceError("");
+
+    const check = validateClientImageFile(rawFile);
+    if (!check.ok) {
+      setReferenceError(check.error);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setIsOptimizingRef(true);
+    try {
+      const optimized = await optimizeImageForUpload(rawFile, {
+        maxDimension: 1400,
+        quality: 0.85,
+      });
+      if (optimized.file.size > MAX_SERVER_IMAGE_BYTES) {
+        setReferenceError("Reference image exceeds 10 MB limit. Please select a smaller photo.");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
+
+      setReferenceFile(optimized.file);
+      setReferenceNote(
+        optimized.wasOptimized
+          ? `${formatFileBytes(optimized.originalBytes)} → ${formatFileBytes(optimized.optimizedBytes)} WebP`
+          : formatFileBytes(optimized.optimizedBytes)
+      );
       setReferencePreview((prev) => {
         if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-        return URL.createObjectURL(file);
+        return URL.createObjectURL(optimized.file);
       });
+    } finally {
+      setIsOptimizingRef(false);
     }
   };
 
   const removeReferenceFile = () => {
     setReferenceFile(null);
+    setReferenceNote("");
+    setReferenceError("");
     if (referencePreview) {
       URL.revokeObjectURL(referencePreview);
       setReferencePreview(null);
@@ -218,7 +287,7 @@ function InquireBookingContent() {
       fd.append("slot", selectedSlot);
       fd.append("artist", selectedArtist);
       fd.append("placement", placement.trim() || "Consult in Studio");
-      fd.append("size", "Consult in Studio");
+      fd.append("size", size.trim() || "Consult in Studio");
       fd.append("concept", concept.trim() || "Tattoo consultation with artist");
       if (healthNotes.trim()) {
         fd.append("healthNotes", healthNotes.trim());
@@ -250,9 +319,48 @@ function InquireBookingContent() {
   };
 
   const todayStr = getStudioDateString(0);
+  const maxDateStr = getStudioDateString(MAX_ADVANCE_BOOKING_DAYS);
   const tomorrowStr = getStudioDateString(1);
   const dayPlus2Str = getStudioDateString(2);
   const dayPlus3Str = getStudioDateString(3);
+
+  const calendarData = bookingResult
+    ? buildBookingCalendarData({
+        bookingRef: bookingResult.bookingRef,
+        date: selectedDate,
+        slotLabel: selectedSlot,
+        artist: selectedArtist,
+        studioName: siteSettings?.studioName || "Art Heals Tattoo Studio",
+        address: siteSettings?.address || "Thamel, Kathmandu, Nepal",
+        placement: placement || undefined,
+      })
+    : null;
+
+  const handleDownloadIcs = () => {
+    if (!calendarData) return;
+    const blob = new Blob([calendarData.icsContent], {
+      type: "text/calendar;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = calendarData.icsFilename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyBookingRef = async () => {
+    if (!bookingResult?.bookingRef) return;
+    try {
+      await navigator.clipboard.writeText(bookingResult.bookingRef);
+      setCopiedRef(true);
+      setTimeout(() => setCopiedRef(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   // Shortcut date chips (Kathmandu local time consistent across labels & ISO values)
   const quickDates = [
@@ -296,9 +404,17 @@ function InquireBookingContent() {
               <h1 className="text-4xl md:text-5xl font-serif text-white/95">
                 Session <span className="italic">Requested.</span>
               </h1>
-              <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 px-5 py-2 rounded-full text-xs font-mono text-white/90 self-center mt-3">
+              <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 pl-5 pr-2 py-1.5 rounded-full text-xs font-mono text-white/90 self-center mt-3">
                 <span className="text-white/40">Booking Ref:</span>
                 <span className="text-emerald-400 font-bold">{bookingResult.bookingRef}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBookingRef()}
+                  aria-label="Copy booking reference"
+                  className="ml-1 p-1.5 rounded-full hover:bg-white/10 text-white/60 hover:text-white transition-colors cursor-pointer"
+                >
+                  {copiedRef ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                </button>
               </div>
             </div>
 
@@ -327,10 +443,12 @@ function InquireBookingContent() {
                 <span className="text-white/40">Time Window</span>
                 <span className="text-white font-medium">{selectedSlot}</span>
               </div>
-              {placement && (
-                <div className="flex justify-between py-2 border-b border-white/5">
-                  <span className="text-white/40">Placement</span>
-                  <span className="text-white font-medium">{placement}</span>
+              {(placement || size) && (
+                <div className="flex justify-between py-2 border-b border-white/5 gap-4">
+                  <span className="text-white/40">Placement &amp; Size</span>
+                  <span className="text-white font-medium text-right">
+                    {[placement, size].filter(Boolean).join(" • ")}
+                  </span>
                 </div>
               )}
               <div className="flex justify-between items-center py-2 gap-4">
@@ -340,6 +458,42 @@ function InquireBookingContent() {
                 </span>
               </div>
             </div>
+
+            {/* Add to Calendar Actions (Reduces No-Shows) */}
+            {calendarData && (
+              <div className="w-full bg-white/[0.02] border border-white/10 p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white/80 shrink-0">
+                    <Calendar size={18} />
+                  </div>
+                  <div>
+                    <h4 className="font-serif text-base text-white">Save to Your Calendar</h4>
+                    <p className="text-white/45 text-[11px] font-light">
+                      Keep your Kathmandu session time &amp; Thamel studio address handy.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={calendarData.googleCalendarUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 border border-white/20 hover:border-white bg-white/5 hover:bg-white/10 text-white px-4 py-2.5 min-h-[40px] rounded-full font-sans text-[10px] tracking-widest uppercase font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Google Calendar</span>
+                    <ExternalLink size={11} />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleDownloadIcs}
+                    className="inline-flex items-center gap-1.5 border border-white/20 hover:border-white bg-white/5 hover:bg-white/10 text-white px-4 py-2.5 min-h-[40px] rounded-full font-sans text-[10px] tracking-widest uppercase font-semibold transition-colors cursor-pointer"
+                  >
+                    <Download size={12} />
+                    <span>Apple / .ICS</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Direct WhatsApp Follow-up CTA */}
             <div className="w-full bg-emerald-500/10 border border-emerald-500/20 p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
@@ -516,21 +670,51 @@ function InquireBookingContent() {
                   />
                 </div>
 
+                {/* Estimated Size Pills */}
+                <div className="flex flex-col gap-2.5">
+                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
+                    Approximate Size
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {SIZE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setSize(size === opt ? "" : opt)}
+                        className={`text-xs px-3 py-2.5 min-h-[42px] rounded-xl border transition-colors cursor-pointer text-center ${
+                          size === opt
+                            ? "bg-white text-black border-white font-semibold shadow-md"
+                            : "border-white/10 text-white/65 hover:border-white/30 bg-black/30"
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Reference Photo Upload */}
                 <div className="flex flex-col gap-2.5">
                   <div className="flex justify-between items-center">
                     <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
                       Reference Photo / Sketch (Optional)
                     </label>
-                    {referenceFile && (
-                      <button
-                        type="button"
-                        onClick={removeReferenceFile}
-                        className="text-[10px] text-red-400 hover:text-red-300 uppercase tracking-widest flex items-center gap-1 cursor-pointer"
-                      >
-                        <X size={12} /> Remove
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {referenceNote && (
+                        <span className="font-mono text-[10px] text-emerald-400">
+                          {referenceNote}
+                        </span>
+                      )}
+                      {referenceFile && (
+                        <button
+                          type="button"
+                          onClick={removeReferenceFile}
+                          className="text-[10px] text-red-400 hover:text-red-300 uppercase tracking-widest flex items-center gap-1 cursor-pointer"
+                        >
+                          <X size={12} /> Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {!referencePreview ? (
@@ -538,16 +722,22 @@ function InquireBookingContent() {
                       onClick={() => fileInputRef.current?.click()}
                       className="border border-dashed border-white/15 hover:border-white/35 transition-colors rounded-2xl p-5 flex flex-col items-center justify-center gap-1.5 cursor-pointer bg-white/[0.01] hover:bg-white/[0.03]"
                     >
-                      <Upload size={16} className="text-white/40" />
-                      <span className="text-xs text-white/70">Click or drop reference image here</span>
+                      {isOptimizingRef ? (
+                        <RefreshCw size={16} className="animate-spin text-emerald-400" />
+                      ) : (
+                        <Upload size={16} className="text-white/40" />
+                      )}
+                      <span className="text-xs text-white/70">
+                        {isOptimizingRef ? "Optimizing photo to WebP..." : "Click or drop reference image here"}
+                      </span>
                       <span className="text-[10px] text-white/30 uppercase tracking-wider">
-                        JPG, PNG, WebP up to 10MB
+                        JPG, PNG, WebP (auto-compressed for fast upload)
                       </span>
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
-                        onChange={handleFileSelect}
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={(e) => void handleFileSelect(e)}
                         className="hidden"
                       />
                     </div>
@@ -563,6 +753,10 @@ function InquireBookingContent() {
                         {referenceFile?.name}
                       </div>
                     </div>
+                  )}
+
+                  {referenceError && (
+                    <p className="text-xs text-rose-400 font-sans">{referenceError}</p>
                   )}
                 </div>
               </div>
@@ -612,6 +806,7 @@ function InquireBookingContent() {
                     <input
                       type="date"
                       min={todayStr}
+                      max={maxDateStr}
                       value={selectedDate}
                       onChange={(e) => setSelectedDate(e.target.value)}
                       className="w-full bg-black/60 border border-white/15 focus:border-white/50 rounded-xl px-4 py-3 text-sm font-sans outline-none transition-colors text-white cursor-pointer [color-scheme:dark]"
@@ -668,7 +863,13 @@ function InquireBookingContent() {
                                 Open
                               </span>
                             ) : (
-                              <span className="text-[10px] text-white/30 uppercase">Booked</span>
+                              <span className="text-[10px] text-white/40 uppercase">
+                                {slot.unavailableReason === "passed"
+                                  ? "Passed"
+                                  : slot.unavailableReason === "artist_booked"
+                                  ? "Artist Booked"
+                                  : "Studio Full"}
+                              </span>
                             )}
                           </button>
                         );
