@@ -551,7 +551,7 @@ export async function POST(req: Request) {
         avatar_url:
           avatarUrl ||
           (role === "admin"
-            ? "/images/branding/logo-mark.svg"
+            ? "/images/branding/logo-mark.png"
             : "/images/artists/artist-1.png"),
       })
       .select(STAFF_SELECT)

@@ -145,7 +145,7 @@ export async function getAuthenticatedStaff(): Promise<{
   }
 
   const defaultAvatar =
-    role === "admin" ? "/images/branding/logo.svg" : "/images/artists/artist-1.png";
+    role === "admin" ? "/images/branding/logo-mark.png" : "/images/artists/artist-1.png";
   const defaultDesignation =
     role === "admin"
       ? "Atelier Director & Studio Lead"
