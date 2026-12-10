@@ -61,6 +61,7 @@ import { supabase } from "@/lib/supabase/client";
 import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/ConfirmationModal";
 import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import BookingsEngine from "@/components/admin/BookingsEngine";
+import EmailAutomationCard from "@/components/admin/EmailAutomationCard";
 import EditArtistModal from "@/components/ui/EditArtistModal";
 import EditAftercareModal from "@/components/ui/EditAftercareModal";
 import EditHealingProjectModal from "@/components/ui/EditHealingProjectModal";
@@ -1129,15 +1130,29 @@ export default function CustomAdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        const syncedBooking: Booking | undefined = data.booking;
         setBookings((prev) =>
-          prev.map((b) => (b._id === id ? { ...b, status } : b))
+          prev.map((b) =>
+            b._id === id
+              ? syncedBooking
+                ? { ...b, ...syncedBooking }
+                : { ...b, status }
+              : b
+          )
         );
-        showToast(`Booking marked as ${status}!`);
+        const liveSent = Boolean(data.notification?.deliveredLive);
+        if (status === "completed" && liveSent) {
+          showToast("Session marked completed — Aftercare & Review email sent!");
+        } else if (status === "confirmed" && liveSent) {
+          showToast("Booking confirmed — Confirmation email sent to client!");
+        } else {
+          showToast(`Booking marked as ${status}!`);
+        }
         if (currentUserRoleRef.current !== "artist") {
           loadAnalytics();
         }
         if (status === "confirmed") {
-          const target = bookings.find((b) => b._id === id);
+          const target = syncedBooking || bookings.find((b) => b._id === id);
           if (target) {
             setPreviewBooking({ ...target, status: "confirmed" });
           }
@@ -2498,6 +2513,8 @@ export default function CustomAdminDashboard() {
                   )}
                 </div>
               </form>
+
+              <EmailAutomationCard studioEmail={settings.email} />
             </motion.div>
           )}
 
@@ -3630,6 +3647,13 @@ export default function CustomAdminDashboard() {
         onClose={() => setPreviewBooking(null)}
         booking={previewBooking}
         studioSettings={settings as SiteSettings}
+        isArtist={isArtist}
+        onBookingUpdated={(updated) => {
+          setBookings((prev) =>
+            prev.map((b) => (b._id === updated._id ? { ...b, ...updated } : b))
+          );
+          setPreviewBooking(updated);
+        }}
       />
 
       {/* Manual Front Desk Walk-in / Phone Reservation Modal */}

@@ -327,6 +327,9 @@ export async function POST(req: Request) {
       event: "received",
       timestamp: notifResult.timestamp,
       mode: notifResult.mode,
+      deliveredLive: notifResult.deliveredLive,
+      emailId: notifResult.emailId,
+      error: notifResult.deliveryError,
       emailPreview: {
         subject: notifResult.email.subject,
       },

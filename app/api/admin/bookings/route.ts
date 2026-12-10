@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSiteSettings } from "@/lib/supabase/queries";
-import { dispatchNotification } from "@/lib/notifications";
+import { dispatchNotification, type BookingEmailEvent } from "@/lib/notifications";
 import {
   requireStaff,
   isBookingOwnedByArtist,
@@ -23,6 +23,26 @@ const VALID_STATUSES: readonly BookingStatus[] = [
 ];
 const VALID_SOURCES: readonly BookingSource[] = ["online", "walk-in", "phone", "dm"];
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function buildNotificationLogPayload(
+  event: BookingEmailEvent,
+  notifResult: Awaited<ReturnType<typeof dispatchNotification>>
+) {
+  return {
+    event,
+    timestamp: notifResult.timestamp,
+    mode: notifResult.mode,
+    deliveredLive: notifResult.deliveredLive,
+    emailId: notifResult.emailId,
+    error: notifResult.deliveryError,
+    emailPreview: { subject: notifResult.email.subject },
+    whatsappPreview: {
+      text: notifResult.whatsapp.text,
+      link: notifResult.whatsapp.link,
+    },
+  };
+}
 
 function mapBookingRow(b: BookingRow): Booking {
   return {
@@ -252,6 +272,46 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: insertErrorMessage }, { status: 500 });
       }
 
+      // Auto-send confirmation email on front-desk confirmed bookings when a valid client email is provided
+      if (!isArtist && bookingStatus === "confirmed" && EMAIL_REGEX.test(clientEmail)) {
+        try {
+          const settings = await getSiteSettings();
+          const studio = {
+            studioName: settings?.studioName,
+            phone: settings?.phone,
+            email: settings?.email,
+            address: settings?.address,
+            googleMapsUrl: settings?.googleMapsUrl,
+          };
+          const notifResult = await dispatchNotification(
+            "confirmed",
+            {
+              bookingRef: created.booking_ref,
+              clientName: created.client_name,
+              clientEmail: created.client_email || undefined,
+              clientPhone: created.client_phone || undefined,
+              requestedDate: created.requested_date,
+              requestedTimeSlot: created.requested_time_slot,
+              preferredArtist: created.preferred_artist || undefined,
+              placement: created.placement || undefined,
+              size: created.size || undefined,
+              concept: created.concept || undefined,
+            },
+            studio
+          );
+          const logPayload = buildNotificationLogPayload("confirmed", notifResult);
+          const { data: withLog } = await supabaseAdmin
+            .from("bookings")
+            .update({ notification_log: logPayload })
+            .eq("id", created.id)
+            .select("*")
+            .single();
+          if (withLog) created = withLog;
+        } catch (emailErr) {
+          console.error("Manual booking confirmation email failed:", emailErr);
+        }
+      }
+
       return NextResponse.json({
         success: true,
         booking: mapBookingRow(created),
@@ -371,9 +431,11 @@ export async function POST(req: Request) {
         googleMapsUrl: settings?.googleMapsUrl,
       };
 
-      const targetEvent: "received" | "confirmed" | "cancelled" =
+      const targetEvent: BookingEmailEvent =
         body.event === "cancelled"
           ? "cancelled"
+          : body.event === "completed"
+          ? "completed"
           : body.event === "received"
           ? "received"
           : "confirmed";
@@ -408,6 +470,75 @@ export async function POST(req: Request) {
         },
         { status: 403 }
       );
+    }
+
+    // 3b. Manual 1-Click Send / Resend Email Notification
+    if (action === "send_notification") {
+      if (!booking.client_email || !EMAIL_REGEX.test(booking.client_email)) {
+        return NextResponse.json(
+          { error: "This booking does not have a valid client email address on file." },
+          { status: 400 }
+        );
+      }
+
+      const settings = await getSiteSettings();
+      const studio = {
+        studioName: settings?.studioName,
+        phone: settings?.phone,
+        email: settings?.email,
+        address: settings?.address,
+        googleMapsUrl: settings?.googleMapsUrl,
+      };
+
+      const defaultEvent: BookingEmailEvent =
+        booking.status === "confirmed"
+          ? "confirmed"
+          : booking.status === "completed"
+          ? "completed"
+          : booking.status === "cancelled"
+          ? "cancelled"
+          : "received";
+
+      const targetEvent: BookingEmailEvent =
+        body.event === "confirmed" ||
+        body.event === "completed" ||
+        body.event === "cancelled" ||
+        body.event === "received"
+          ? body.event
+          : defaultEvent;
+
+      const notifResult = await dispatchNotification(
+        targetEvent,
+        {
+          bookingRef: booking.booking_ref,
+          clientName: booking.client_name,
+          clientEmail: booking.client_email,
+          clientPhone: booking.client_phone || undefined,
+          requestedDate: booking.requested_date,
+          requestedTimeSlot: booking.requested_time_slot,
+          preferredArtist: booking.preferred_artist || undefined,
+          placement: booking.placement || undefined,
+          size: booking.size || undefined,
+          concept: booking.concept || undefined,
+        },
+        studio
+      );
+
+      const logPayload = buildNotificationLogPayload(targetEvent, notifResult);
+      const { data: updated, error: updateErr } = await supabaseAdmin
+        .from("bookings")
+        .update({ notification_log: logPayload })
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (updateErr) throw new Error(updateErr.message);
+
+      return NextResponse.json({
+        success: true,
+        notification: notifResult,
+        booking: updated ? mapBookingRow(updated) : mapBookingRow(booking),
+      });
     }
 
     // 4. Delete Action (Admin only — managers cannot permanently erase records)
@@ -497,16 +628,26 @@ export async function POST(req: Request) {
         studio
       );
 
-      patchData.notification_log = {
-        event: "confirmed",
-        timestamp: notifResult.timestamp,
-        mode: notifResult.mode,
-        emailPreview: { subject: notifResult.email.subject },
-        whatsappPreview: {
-          text: notifResult.whatsapp.text,
-          link: notifResult.whatsapp.link,
+      patchData.notification_log = buildNotificationLogPayload("confirmed", notifResult);
+    } else if (status === "completed") {
+      notifResult = await dispatchNotification(
+        "completed",
+        {
+          bookingRef: booking.booking_ref,
+          clientName: booking.client_name,
+          clientEmail: booking.client_email || undefined,
+          clientPhone: booking.client_phone || undefined,
+          requestedDate: booking.requested_date,
+          requestedTimeSlot: booking.requested_time_slot,
+          preferredArtist: booking.preferred_artist || undefined,
+          placement: booking.placement || undefined,
+          size: booking.size || undefined,
+          concept: booking.concept || undefined,
         },
-      };
+        studio
+      );
+
+      patchData.notification_log = buildNotificationLogPayload("completed", notifResult);
     } else if (status === "cancelled") {
       notifResult = await dispatchNotification(
         "cancelled",
@@ -522,22 +663,15 @@ export async function POST(req: Request) {
         studio
       );
 
-      patchData.notification_log = {
-        event: "cancelled",
-        timestamp: notifResult.timestamp,
-        mode: notifResult.mode,
-        emailPreview: { subject: notifResult.email.subject },
-        whatsappPreview: {
-          text: notifResult.whatsapp.text,
-          link: notifResult.whatsapp.link,
-        },
-      };
+      patchData.notification_log = buildNotificationLogPayload("cancelled", notifResult);
     }
 
-    const { error: updateErr } = await supabaseAdmin
+    const { data: updatedRow, error: updateErr } = await supabaseAdmin
       .from("bookings")
       .update(patchData)
-      .eq("id", id);
+      .eq("id", id)
+      .select("*")
+      .single();
 
     if (updateErr) throw new Error(updateErr.message);
 
@@ -545,6 +679,7 @@ export async function POST(req: Request) {
       success: true,
       status,
       notification: notifResult,
+      booking: updatedRow ? mapBookingRow(updatedRow) : undefined,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Operation failed";
