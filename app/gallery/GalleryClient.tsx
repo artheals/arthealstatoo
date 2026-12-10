@@ -285,11 +285,11 @@ export default function GalleryClient({
                   alt={item.title}
                   fill
                   sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
-                  className="object-cover grayscale hover:grayscale-0 transition-all duration-300 ease-out scale-[1.01] hover:scale-105"
+                  className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
                 />
 
-                {/* Luxury Hover Overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-250 ease-out p-8 flex flex-col justify-end gap-2 pro-glass">
+                {/* Clean Bottom Scrim Caption (no blur over artwork) */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-250 ease-out p-6 md:p-8 flex flex-col justify-end gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-emerald-400 text-[9px] font-sans tracking-[0.3em] uppercase font-bold bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                       {displayCategory}

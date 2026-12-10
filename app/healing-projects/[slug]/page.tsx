@@ -227,7 +227,7 @@ export default async function HealingProjectStoryPage({
                         alt={item.title}
                         fill
                         sizes="(max-width: 768px) 100vw, 420px"
-                        className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                        className="object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
                       />
                     </div>
                     <div className="flex flex-col gap-2 px-1 pb-1">

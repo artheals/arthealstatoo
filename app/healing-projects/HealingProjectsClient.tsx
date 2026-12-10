@@ -198,7 +198,7 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
               fill
               priority
               sizes="(max-width: 1024px) 100vw, 58vw"
-              className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+              className="object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
             />
           </Link>
 
@@ -305,7 +305,7 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
                         fill
                         sizes="(max-width: 768px) 100vw, 50vw"
                         loading="lazy"
-                        className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                        className="object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
                       />
                     </Link>
 

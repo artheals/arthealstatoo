@@ -414,7 +414,7 @@ export default function Home() {
                     alt={item.title}
                     fill
                     sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    className="object-cover transition-all duration-300 ease-out group-hover:scale-105 md:grayscale md:group-hover:grayscale-0"
+                    className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
                   />
 
                   {/* Caption Overlay (subtle bottom bar on mobile touch, rich hover reveal on desktop) */}
@@ -556,13 +556,13 @@ export default function Home() {
               viewport={{ once: true }}
               className="lg:col-span-7 relative will-change-transform"
             >
-              <div className="relative aspect-[3/4] md:aspect-[4/5] overflow-hidden border border-white/10 bg-zinc-900 group">
+              <div className="relative aspect-[3/4] md:aspect-[4/5] overflow-hidden border border-white/10 bg-zinc-900">
                 <Image
                   src={studioBgImage}
                   alt="Art Heals Studio Interior in Kathmandu"
                   fill
                   sizes="(max-width: 1024px) 100vw, 55vw"
-                  className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                  className="object-cover"
                   loading="lazy"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />

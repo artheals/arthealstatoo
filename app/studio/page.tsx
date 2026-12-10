@@ -78,29 +78,29 @@ export default function StudioPage() {
 
       {/* Visual Showcase */}
       <section className="max-w-screen-xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8">
-        <div className="relative overflow-hidden group h-[300px] md:h-[600px]">
+        <div className="relative overflow-hidden border border-white/10 h-[300px] md:h-[600px]">
           <Image
             src={images[1]}
             fill
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
             alt="Studio Interior"
-            className="object-cover grayscale group-hover:scale-105 transition-transform duration-1000 chromatic-hover"
+            className="object-cover"
           />
-          <div className="absolute inset-0 bg-black/40 p-6 md:p-12 flex items-end">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent p-6 md:p-12 flex items-end pointer-events-none">
             <p className="font-serif text-xl md:text-3xl italic text-white">The Studio</p>
           </div>
         </div>
         <div className="flex flex-col gap-6 md:gap-8">
-          <div className="relative h-[200px] md:flex-1 md:h-auto md:min-h-[250px] overflow-hidden group">
+          <div className="relative h-[200px] md:flex-1 md:h-auto md:min-h-[250px] overflow-hidden border border-white/10">
             <Image
               src={images[0]}
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
               alt="Master Setup"
-              className="object-cover grayscale group-hover:scale-105 transition-transform duration-1000 chromatic-hover"
+              className="object-cover"
             />
-            <div className="absolute inset-0 bg-black/40 p-6 md:p-8 flex items-end">
-              <p className="font-serif text-lg md:text-xl italic text-white/80">The Workstation</p>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent p-6 md:p-8 flex items-end pointer-events-none">
+              <p className="font-serif text-lg md:text-xl italic text-white/90">The Workstation</p>
             </div>
           </div>
           <div className="bg-white/5 p-8 md:p-12 flex flex-col justify-center gap-4 md:gap-6 border-l border-white/10">

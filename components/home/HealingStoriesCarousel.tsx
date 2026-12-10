@@ -328,7 +328,7 @@ export default function HealingStoriesCarousel({
                     fill
                     sizes="(max-width: 1024px) 50vw, 58vw"
                     loading="lazy"
-                    className="object-cover object-center group-hover:scale-[1.03] transition-transform duration-500 ease-out"
+                    className="object-cover object-center group-hover:scale-[1.02] transition-transform duration-300 ease-out"
                   />
                   <div className="absolute inset-0 bg-gradient-to-l from-zinc-950/75 via-black/15 to-transparent pointer-events-none" />
                 </Link>

@@ -85,15 +85,6 @@ h1, h2, h3, h4, .font-serif {
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-@utility chromatic-hover {
-  transition: filter 0.8s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.chromatic-hover:hover {
-  filter: drop-shadow(-2px 0px 0px rgba(255, 0, 0, 0.3)) 
-          drop-shadow(2px 0px 0px rgba(0, 255, 255, 0.3));
-}
-
 ::selection {
   background: white;
   color: black;

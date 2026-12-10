@@ -113,7 +113,7 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
           fill
           alt={`${master.name} — ${master.specs.focus}`}
           sizes="(max-width: 768px) 80vw, (max-width: 1024px) 33vw, 25vw"
-          className="object-cover md:grayscale opacity-95 md:opacity-80 transition-all duration-300 ease-out group-hover:grayscale-0 group-hover:opacity-100 group-hover:scale-[1.03]"
+          className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
           loading="lazy"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />

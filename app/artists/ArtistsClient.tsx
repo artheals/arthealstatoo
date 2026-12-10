@@ -227,7 +227,7 @@ export default function ArtistsClient({
                     alt={`${artist.name} — ${artist.specialty}`}
                     fill
                     sizes="(max-width: 1024px) 100vw, 50vw"
-                    className="object-cover md:grayscale hover:grayscale-0 transition-all duration-300 ease-out"
+                    className="object-cover"
                   />
                 </div>
 
