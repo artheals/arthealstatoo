@@ -309,6 +309,7 @@ export async function POST(req: Request) {
       placement,
       size,
       concept,
+      healthNotes,
     };
     const studioNotifInfo = {
       studioName: settings?.studio_name,

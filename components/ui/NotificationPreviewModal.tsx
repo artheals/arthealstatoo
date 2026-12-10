@@ -100,12 +100,10 @@ export default function NotificationPreviewModal({
 
   const studio = {
     studioName: studioSettings?.studioName || "Art Heals Tattoo Studio",
-    phone: studioSettings?.phone || "+977 9800000000",
-    email: studioSettings?.email || "Artheals.111@gmail.com",
-    address: studioSettings?.address || "Thamel, Kathmandu, Nepal",
-    googleMapsUrl:
-      studioSettings?.googleMapsUrl ||
-      "https://www.google.com/maps/place/Art+Heals.+Tattoo+and+Gallery/",
+    phone: studioSettings?.phone,
+    email: studioSettings?.email || "info@arthealstattoo.com",
+    address: studioSettings?.address || "Thamel, Bhagwati Marg, Kathmandu, Nepal",
+    googleMapsUrl: studioSettings?.googleMapsUrl,
   };
 
   const bookingData = booking

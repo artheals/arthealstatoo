@@ -1,11 +1,17 @@
 /**
- * Art Heals Studio — Notification Dispatcher & Preview Engine
+ * Art Heals Tattoo Studio — Email & WhatsApp Notification Engine
  *
- * Supports both "Preview Mode" (simulates & previews formatted emails & WhatsApp links)
- * and "Live Production Mode" (triggered when RESEND_API_KEY is set and dryRun is false).
+ * Uses 100% inline-styled, table-based HTML templates for reliable rendering across
+ * Gmail (Web/iOS/Android), Apple Mail, and Outlook, paired with plain-text fallbacks
+ * for optimal inbox deliverability.
  */
 
-import { buildBookingCalendarData } from "@/lib/slots";
+import {
+  buildBookingCalendarData,
+  formatDateLabel,
+  isSpecificArtistPreference,
+  STUDIO_TIMEZONE,
+} from "@/lib/slots";
 
 export type BookingEmailEvent = "received" | "confirmed" | "cancelled" | "completed";
 
@@ -20,6 +26,7 @@ export interface BookingNotificationData {
   placement?: string;
   size?: string;
   concept?: string;
+  healthNotes?: string;
 }
 
 export interface StudioInfo {
@@ -35,16 +42,17 @@ export interface DispatchOptions {
   dryRun?: boolean;
 }
 
-const DEFAULT_STUDIO: StudioInfo = {
-  studioName: "Art Heals Tattoo Studio",
-  phone: "+977 9800000000",
-  email: "Artheals.111@gmail.com",
-  address: "Thamel, Kathmandu, Nepal",
-  googleMapsUrl: "https://www.google.com/maps/place/Art+Heals.+Tattoo+and+Gallery/",
-};
-
 const SITE_URL = "https://arthealstattoo.com";
 const DEFAULT_FROM_EMAIL = "Art Heals Studio <onboarding@resend.dev>";
+const DEFAULT_MAPS_URL =
+  "https://www.google.com/maps/dir//Art+Heals.+Tattoo+and+Gallery,+Thamel+Bhagwati+Marg,+Kathmandu+44600,+Nepal/@27.7147954,85.3113644,17z";
+
+const DEFAULT_STUDIO: StudioInfo = {
+  studioName: "Art Heals Tattoo Studio",
+  email: "info@arthealstattoo.com",
+  address: "Thamel, Bhagwati Marg, Kathmandu, Nepal",
+  googleMapsUrl: DEFAULT_MAPS_URL,
+};
 
 function escapeHtml(value: string | undefined | null): string {
   if (!value) return "";
@@ -69,389 +77,604 @@ function sanitizeHttpUrl(url: string | undefined | null, fallback: string): stri
   return fallback;
 }
 
+function resolveStudio(studio?: StudioInfo) {
+  const name = studio?.studioName?.trim() || DEFAULT_STUDIO.studioName!;
+  const address = studio?.address?.trim() || DEFAULT_STUDIO.address!;
+  const email = studio?.email?.trim() || DEFAULT_STUDIO.email!;
+  const rawPhone = studio?.phone?.trim() || "";
+  // Never display synthetic placeholder phone numbers
+  const phone = rawPhone && !rawPhone.includes("9800000000") ? rawPhone : "";
+  const googleMapsUrl = sanitizeHttpUrl(studio?.googleMapsUrl, DEFAULT_MAPS_URL);
+  return { name, address, email, phone, googleMapsUrl };
+}
+
+function formatFriendlyDate(dateStr?: string): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || "To be confirmed";
+  return formatDateLabel(dateStr, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function formatShortDate(dateStr?: string): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || "Upcoming Session";
+  return formatDateLabel(dateStr, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatArtistForTable(artist?: string): string {
+  if (isSpecificArtistPreference(artist) && artist?.trim()) {
+    return artist.trim();
+  }
+  return "Resident Artist (Studio Assigned)";
+}
+
+function renderSummaryRows(rows: Array<{ label: string; value: string; highlight?: string }>): string {
+  return rows
+    .map((row, idx) => {
+      const isLast = idx === rows.length - 1;
+      const borderStyle = isLast ? "" : "border-bottom:1px solid #27272a;";
+      const valColor = row.highlight || "#ffffff";
+      return `
+        <tr>
+          <td style="padding:10px 0;${borderStyle}font-size:13px;color:#a1a1aa;vertical-align:top;width:40%;">
+            ${escapeHtml(row.label)}
+          </td>
+          <td style="padding:10px 0;${borderStyle}font-size:13px;color:${valColor};font-weight:600;text-align:right;vertical-align:top;width:60%;">
+            ${escapeHtml(row.value)}
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderEmailShell(params: {
+  title: string;
+  preheader: string;
+  eyebrow: string;
+  eyebrowColor: string;
+  heading: string;
+  badgeText: string;
+  badgeBg: string;
+  badgeBorder: string;
+  badgeColor: string;
+  bodyHtml: string;
+  footerNote?: string;
+  studio: ReturnType<typeof resolveStudio>;
+}): string {
+  const contactLine = [params.studio.address, params.studio.phone]
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join(" &bull; ");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+  <title>${escapeHtml(params.title)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+    ${escapeHtml(params.preheader)}
+  </div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#09090b;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#121215;border:1px solid #27272a;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:36px 32px 26px 32px;text-align:center;border-bottom:1px solid #27272a;">
+              <div style="font-size:11px;line-height:1.4;text-transform:uppercase;letter-spacing:0.24em;color:${params.eyebrowColor};font-weight:700;">
+                ${escapeHtml(params.eyebrow)}
+              </div>
+              <h1 style="margin:10px 0 0 0;font-family:Georgia,'Times New Roman',serif;font-size:25px;line-height:1.25;font-weight:400;letter-spacing:0.02em;color:#ffffff;">
+                ${escapeHtml(params.heading)}
+              </h1>
+              <div style="margin-top:14px;">
+                <span style="display:inline-block;background-color:${params.badgeBg};border:1px solid ${params.badgeBorder};color:${params.badgeColor};font-size:11px;font-weight:600;letter-spacing:0.1em;padding:5px 14px;border-radius:999px;">
+                  ${escapeHtml(params.badgeText)}
+                </span>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px 32px 32px;">
+              ${params.bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:22px 32px 28px 32px;text-align:center;border-top:1px solid #27272a;background-color:#0e0e11;">
+              ${
+                params.footerNote
+                  ? `<p style="margin:0 0 12px 0;font-size:12px;line-height:1.6;color:#a1a1aa;">${escapeHtml(params.footerNote)}</p>`
+                  : ""
+              }
+              <div style="font-size:12px;font-weight:600;color:#e4e4e7;margin-bottom:4px;">
+                ${escapeHtml(params.studio.name)}
+              </div>
+              <div style="font-size:11px;line-height:1.6;color:#71717a;">
+                ${contactLine}<br>
+                <a href="${SITE_URL}" style="color:#a1a1aa;text-decoration:none;">arthealstattoo.com</a>
+                ${
+                  params.studio.email
+                    ? ` &bull; <a href="mailto:${escapeHtml(params.studio.email)}" style="color:#a1a1aa;text-decoration:none;">${escapeHtml(params.studio.email)}</a>`
+                    : ""
+                }
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`.trim();
+}
+
 /**
- * Generates branded HTML email for Client: Booking Request Received
+ * 1. Client Email: Booking Request Received
  */
 export function generateRequestReceivedEmail(
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
-  const subject = `Booking Request Received [${data.bookingRef || "Art Heals"}]`;
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subject)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #09090b; color: #f4f4f5; margin: 0; padding: 40px 20px; }
-    .container { max-width: 560px; margin: 0 auto; background: #121215; border: 1px solid #27272a; border-radius: 16px; padding: 36px; }
-    .header { text-align: center; border-bottom: 1px solid #27272a; padding-bottom: 24px; margin-bottom: 28px; }
-    .title { font-size: 22px; font-weight: 300; letter-spacing: 0.05em; color: #ffffff; margin: 8px 0; }
-    .subtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.25em; color: #71717a; }
-    .badge { display: inline-block; background: #27272a; color: #e4e4e7; font-size: 11px; padding: 4px 12px; border-radius: 9999px; margin-top: 12px; letter-spacing: 0.1em; }
-    .card { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 20px; margin: 20px 0; }
-    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #27272a; font-size: 13px; }
-    .row:last-child { border-bottom: none; }
-    .label { color: #a1a1aa; }
-    .val { color: #ffffff; font-weight: 500; text-align: right; }
-    .notice { font-size: 12px; color: #a1a1aa; line-height: 1.6; margin-top: 20px; padding: 16px; background: #1c1917; border-left: 3px solid #d97706; border-radius: 4px; }
-    .footer { text-align: center; font-size: 11px; color: #71717a; margin-top: 32px; border-top: 1px solid #27272a; padding-top: 20px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="subtitle">${escapeHtml(studio.studioName || "Art Heals Tattoo & Gallery")}</div>
-      <h1 class="title">Booking Request Received</h1>
-      <div class="badge">Reference: ${escapeHtml(data.bookingRef || "Pending")}</div>
-    </div>
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Pending";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
 
-    <p style="font-size: 14px; line-height: 1.6; color: #d4d4d8;">
-      Greetings ${escapeHtml(data.clientName)},<br><br>
-      Thank you for submitting your vision to Art Heals. We have received your appointment request and our resident masters are reviewing your concept against our studio schedule.
+  const subject = `Booking Request Received (${ref}) — ${studio.name}`;
+  const preheader = `We received your request for ${shortDate} (${data.requestedTimeSlot}). Our team will confirm within 24 hours.`;
+
+  const summaryRows = renderSummaryRows([
+    { label: "Preferred Date", value: fullDate },
+    { label: "Time Window", value: `${data.requestedTimeSlot} (Nepal Time)` },
+    { label: "Artist", value: artistDisplay },
+    { label: "Placement", value: data.placement?.trim() || "To be discussed" },
+    { label: "Estimated Size", value: data.size?.trim() || "Consult in studio" },
+  ]);
+
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
     </p>
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Thank you for reaching out to ${escapeHtml(studio.name)}. We have received your appointment request and our resident team is reviewing your concept alongside our studio schedule.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:22px;">
+      ${summaryRows}
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#1a1712;border:1px solid #3f3524;border-left:3px solid #c5a059;border-radius:8px;">
+      <tr>
+        <td style="padding:14px 18px;font-size:13px;line-height:1.65;color:#d4d4d8;">
+          <strong style="color:#ffffff;">What Happens Next:</strong> You will receive a confirmation via email and WhatsApp within 24 hours once our studio finalizes your time slot. Need to share extra references or adjust your timing? Simply reply directly to this email.
+        </td>
+      </tr>
+    </table>
+  `;
 
-    <div class="card">
-      <div class="row"><span class="label">Requested Date</span><span class="val">${escapeHtml(data.requestedDate)}</span></div>
-      <div class="row"><span class="label">Time Slot</span><span class="val">${escapeHtml(data.requestedTimeSlot)}</span></div>
-      <div class="row"><span class="label">Artist Preference</span><span class="val">${escapeHtml(data.preferredArtist || "Any Resident")}</span></div>
-      <div class="row"><span class="label">Placement</span><span class="val">${escapeHtml(data.placement || "To be discussed")}</span></div>
-      <div class="row"><span class="label">Scale</span><span class="val">${escapeHtml(data.size || "Custom")}</span></div>
-    </div>
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#c5a059",
+    heading: "Booking Request Received",
+    badgeText: `Reference: ${ref}`,
+    badgeBg: "#27272a",
+    badgeBorder: "#3f3f46",
+    badgeColor: "#e4e4e7",
+    bodyHtml,
+    studio,
+  });
 
-    <div class="notice">
-      <strong>Next Steps:</strong> You will receive a final confirmation via email and WhatsApp within 24 hours once the studio approves the slot and session layout. Reply directly to this email if you need to adjust your timing.
-    </div>
+  const text = [
+    `${studio.name} — Booking Request Received`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `Thank you for reaching out to ${studio.name}. We have received your appointment request and our resident team is reviewing your concept alongside our studio schedule.`,
+    "",
+    `Preferred Date: ${fullDate}`,
+    `Time Window: ${data.requestedTimeSlot} (Nepal Time)`,
+    `Artist: ${artistDisplay}`,
+    `Placement: ${data.placement?.trim() || "To be discussed"}`,
+    `Estimated Size: ${data.size?.trim() || "Consult in studio"}`,
+    "",
+    "What Happens Next: You will receive a confirmation via email and WhatsApp within 24 hours once our studio finalizes your slot. Reply directly to this email if you need to adjust anything.",
+    "",
+    `${studio.name} — ${studio.address}`,
+    SITE_URL,
+  ].join("\n");
 
-    <div class="footer">
-      ${escapeHtml(studio.studioName || "Art Heals Studio")}<br>
-      ${escapeHtml(studio.address || "Thamel, Kathmandu, Nepal")}<br>
-      ${escapeHtml(studio.email || "Artheals.111@gmail.com")}
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
-
-  return { subject, html };
+  return { subject, html, text };
 }
 
 /**
- * Generates branded HTML email for Client: Booking Confirmed (includes Google Calendar + Maps CTAs)
+ * 2. Client Email: Session Confirmed (Google Calendar + Maps + Preparation Guide)
  */
 export function generateBookingConfirmedEmail(
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
-  const subject = `Session Confirmed: ${data.requestedDate} at ${studio.studioName || "Art Heals Studio"}`;
-  const mapsHref = sanitizeHttpUrl(
-    studio.googleMapsUrl,
-    DEFAULT_STUDIO.googleMapsUrl || "https://maps.google.com"
-  );
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Confirmed";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
+
+  const subject = `Session Confirmed: ${shortDate} — ${studio.name}`;
+  const preheader = `Your tattoo session on ${shortDate} (${data.requestedTimeSlot}) is confirmed. Tap to save it to your calendar.`;
+
   const calendarData = buildBookingCalendarData({
-    bookingRef: data.bookingRef || "AH-CONFIRMED",
+    bookingRef: ref,
     date: data.requestedDate,
     slotLabel: data.requestedTimeSlot,
-    artist: data.preferredArtist || "Resident Master",
-    studioName: studio.studioName || "Art Heals Tattoo Studio",
-    address: studio.address || "Thamel, Kathmandu, Nepal",
+    artist: artistDisplay,
+    studioName: studio.name,
+    address: studio.address,
     placement: data.placement,
   });
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subject)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #09090b; color: #f4f4f5; margin: 0; padding: 40px 20px; }
-    .container { max-width: 560px; margin: 0 auto; background: #121215; border: 1px solid #27272a; border-radius: 16px; padding: 36px; }
-    .header { text-align: center; border-bottom: 1px solid #27272a; padding-bottom: 24px; margin-bottom: 28px; }
-    .title { font-size: 22px; font-weight: 300; letter-spacing: 0.05em; color: #ffffff; margin: 8px 0; }
-    .subtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.25em; color: #10b981; font-weight: 600; }
-    .badge { display: inline-block; background: #064e3b; color: #a7f3d0; font-size: 11px; padding: 4px 12px; border-radius: 9999px; margin-top: 12px; letter-spacing: 0.1em; border: 1px solid #059669; }
-    .card { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 20px; margin: 20px 0; }
-    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #27272a; font-size: 13px; }
-    .row:last-child { border-bottom: none; }
-    .label { color: #a1a1aa; }
-    .val { color: #ffffff; font-weight: 500; text-align: right; }
-    .prep-box { background: #18181b; border: 1px solid #3f3f46; border-radius: 12px; padding: 20px; margin-top: 24px; }
-    .prep-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.15em; color: #ffffff; font-weight: 600; margin-bottom: 12px; }
-    .prep-list { font-size: 12px; color: #a1a1aa; line-height: 1.8; margin: 0; padding-left: 18px; }
-    .cta-row { text-align: center; margin-top: 24px; }
-    .btn { display: inline-block; background: #ffffff; color: #000000; text-decoration: none; padding: 12px 22px; border-radius: 9999px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin: 6px; text-align: center; }
-    .btn-secondary { display: inline-block; background: #18181b; color: #ffffff; text-decoration: none; padding: 11px 22px; border-radius: 9999px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; margin: 6px; border: 1px solid #3f3f46; text-align: center; }
-    .footer { text-align: center; font-size: 11px; color: #71717a; margin-top: 32px; border-top: 1px solid #27272a; padding-top: 20px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="subtitle">${escapeHtml(studio.studioName || "Art Heals Tattoo & Gallery")}</div>
-      <h1 class="title">Your Tattoo Session is Confirmed</h1>
-      <div class="badge">Ref: ${escapeHtml(data.bookingRef || "Confirmed")}</div>
-    </div>
+  const rows: Array<{ label: string; value: string; highlight?: string }> = [
+    { label: "Session Date", value: fullDate, highlight: "#34d399" },
+    { label: "Time Window", value: `${data.requestedTimeSlot} (Nepal Time)` },
+    { label: "Artist", value: artistDisplay },
+    { label: "Placement", value: data.placement?.trim() || "Consult in studio" },
+  ];
+  if (data.size?.trim() && data.size !== "Consult in Studio" && data.size !== "Custom") {
+    rows.push({ label: "Estimated Size", value: data.size.trim() });
+  }
+  rows.push({ label: "Studio Location", value: studio.address });
 
-    <p style="font-size: 14px; line-height: 1.6; color: #d4d4d8;">
-      Dear ${escapeHtml(data.clientName)},<br><br>
-      We are pleased to confirm your tattoo appointment at ${escapeHtml(studio.studioName || "Art Heals Studio")}. Your chair has been officially reserved on our atelier calendar.
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
     </p>
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      We look forward to welcoming you to ${escapeHtml(studio.name)}. Your tattoo appointment has been officially reserved on our studio schedule.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:22px;">
+      ${renderSummaryRows(rows)}
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #3f3f46;border-radius:12px;margin-bottom:26px;">
+      <tr>
+        <td style="padding:20px 22px;">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.18em;color:#ffffff;font-weight:700;margin-bottom:12px;">
+            Before Your Session
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#d4d4d8;">
+            <li><strong>Arrive 10–15 minutes early</strong> to review your final design and stencil placement with your artist.</li>
+            <li><strong>Eat a full meal</strong> 1–2 hours beforehand and stay well hydrated throughout the day.</li>
+            <li><strong>Avoid alcohol, aspirin, and blood thinners</strong> for 24–48 hours prior, and keep the area free of sunburn.</li>
+            <li><strong>Wear loose, comfortable clothing</strong> that allows easy access to the placement area.</li>
+          </ul>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${escapeHtml(calendarData.googleCalendarUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">
+            Add to Google Calendar
+          </a>
+          <a href="${escapeHtml(studio.googleMapsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;padding:12px 22px;border-radius:999px;border:1px solid #3f3f46;margin:5px;">
+            Get Directions
+          </a>
+        </td>
+      </tr>
+    </table>
+  `;
 
-    <div class="card">
-      <div class="row"><span class="label">Date</span><span class="val" style="color:#10b981;">${escapeHtml(data.requestedDate)}</span></div>
-      <div class="row"><span class="label">Time Slot (Kathmandu)</span><span class="val">${escapeHtml(data.requestedTimeSlot)}</span></div>
-      <div class="row"><span class="label">Artist</span><span class="val">${escapeHtml(data.preferredArtist || "Resident Master")}</span></div>
-      <div class="row"><span class="label">Placement</span><span class="val">${escapeHtml(data.placement || "Custom")}</span></div>
-      <div class="row"><span class="label">Location</span><span class="val">${escapeHtml(studio.address || "Thamel, Kathmandu")}</span></div>
-    </div>
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#34d399",
+    heading: "Your Tattoo Session Is Confirmed",
+    badgeText: `Confirmed • Ref ${ref}`,
+    badgeBg: "#064e3b",
+    badgeBorder: "#059669",
+    badgeColor: "#a7f3d0",
+    bodyHtml,
+    footerNote:
+      "Need to reschedule or have a question? Please reply directly to this email at least 24 hours before your session.",
+    studio,
+  });
 
-    <div class="prep-box">
-      <div class="prep-title">Session Preparation Protocol</div>
-      <ul class="prep-list">
-        <li>Please arrive 15 minutes prior to your allocated session.</li>
-        <li>Ensure you have had a wholesome meal within 2 hours of arrival.</li>
-        <li>Stay thoroughly hydrated throughout the 24 hours prior.</li>
-        <li>Avoid alcohol, aspirin, and strenuous sun exposure 48 hours prior.</li>
-        <li>Wear comfortable, loose-fitting clothing allowing access to the placement area.</li>
-      </ul>
-    </div>
+  const text = [
+    `${studio.name} — Session Confirmed`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `We look forward to welcoming you to ${studio.name}. Your tattoo appointment has been officially reserved on our studio schedule.`,
+    "",
+    `Session Date: ${fullDate}`,
+    `Time Window: ${data.requestedTimeSlot} (Nepal Time)`,
+    `Artist: ${artistDisplay}`,
+    `Placement: ${data.placement?.trim() || "Consult in studio"}`,
+    `Location: ${studio.address}`,
+    "",
+    "Before Your Session:",
+    "- Arrive 10–15 minutes early to review your final design and stencil placement.",
+    "- Eat a full meal 1–2 hours beforehand and stay well hydrated.",
+    "- Avoid alcohol, aspirin, and blood thinners for 24–48 hours prior, and avoid sunburn on the area.",
+    "- Wear loose, comfortable clothing allowing easy access to the placement area.",
+    "",
+    `Add to Google Calendar: ${calendarData.googleCalendarUrl}`,
+    `Google Maps Directions: ${studio.googleMapsUrl}`,
+    "",
+    "Need to reschedule? Reply directly to this email at least 24 hours beforehand.",
+    `${studio.name} — ${studio.address}`,
+  ].join("\n");
 
-    <div class="cta-row">
-      <a href="${escapeHtml(calendarData.googleCalendarUrl)}" class="btn" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a>
-      <a href="${escapeHtml(mapsHref)}" class="btn-secondary" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
-    </div>
-
-    <div class="footer">
-      ${escapeHtml(studio.studioName || "Art Heals Studio")}<br>
-      ${escapeHtml(studio.address || "Thamel, Kathmandu, Nepal")} • ${escapeHtml(studio.phone || "+977 9800000000")}<br>
-      Reply directly to this email if you need to reschedule.
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
-
-  return { subject, html };
+  return { subject, html, text };
 }
 
 /**
- * Generates branded HTML email for Client: Booking Cancelled / Declined
+ * 3. Client Email: Appointment Update (Declined / Cancelled)
  */
 export function generateBookingCancelledEmail(
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
-  const subject = `Appointment Update [${data.bookingRef || "Art Heals"}]`;
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subject)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #09090b; color: #f4f4f5; margin: 0; padding: 40px 20px; }
-    .container { max-width: 560px; margin: 0 auto; background: #121215; border: 1px solid #27272a; border-radius: 16px; padding: 36px; }
-    .header { text-align: center; border-bottom: 1px solid #27272a; padding-bottom: 24px; margin-bottom: 28px; }
-    .title { font-size: 22px; font-weight: 300; letter-spacing: 0.05em; color: #ffffff; margin: 8px 0; }
-    .subtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.25em; color: #f43f5e; font-weight: 600; }
-    .badge { display: inline-block; background: #4c0519; color: #fda4af; font-size: 11px; padding: 4px 12px; border-radius: 9999px; margin-top: 12px; letter-spacing: 0.1em; border: 1px solid #be123c; }
-    .card { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 20px; margin: 20px 0; }
-    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #27272a; font-size: 13px; }
-    .row:last-child { border-bottom: none; }
-    .label { color: #a1a1aa; }
-    .val { color: #ffffff; font-weight: 500; text-align: right; }
-    .btn { display: inline-block; background: #ffffff; color: #000000; text-decoration: none; padding: 12px 26px; border-radius: 9999px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; margin-top: 16px; }
-    .footer { text-align: center; font-size: 11px; color: #71717a; margin-top: 32px; border-top: 1px solid #27272a; padding-top: 20px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="subtitle">${escapeHtml(studio.studioName || "Art Heals Tattoo & Gallery")}</div>
-      <h1 class="title">Appointment Update</h1>
-      <div class="badge">Ref: ${escapeHtml(data.bookingRef || "Update")}</div>
-    </div>
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Update";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
 
-    <p style="font-size: 14px; line-height: 1.6; color: #d4d4d8;">
-      Hi ${escapeHtml(data.clientName)},<br><br>
-      Unfortunately, your booking request for <strong>${escapeHtml(data.requestedDate)}</strong> (${escapeHtml(data.requestedTimeSlot)}) could not be accommodated due to schedule constraints or artist availability.
+  const subject = `Update on Your Appointment (${ref}) — ${studio.name}`;
+  const preheader = `We could not accommodate ${shortDate} (${data.requestedTimeSlot}) — choose another open window or reply to reschedule.`;
+
+  const studioWaLink = studio.phone
+    ? createWhatsAppWebLink(
+        studio.phone,
+        `Hi ${studio.name}, I would like to reschedule my booking (${ref}) originally requested for ${shortDate}.`
+      )
+    : "";
+
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
     </p>
-
-    <div class="card">
-      <div class="row"><span class="label">Requested Date</span><span class="val">${escapeHtml(data.requestedDate)}</span></div>
-      <div class="row"><span class="label">Time Slot</span><span class="val">${escapeHtml(data.requestedTimeSlot)}</span></div>
-      <div class="row"><span class="label">Artist</span><span class="val">${escapeHtml(data.preferredArtist || "Any Resident")}</span></div>
-    </div>
-
-    <p style="font-size: 13px; line-height: 1.6; color: #a1a1aa;">
-      Please pick an alternative open date online or reply directly to this email so our resident team can find the best window for your piece.
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Thank you for your interest in getting tattooed at ${escapeHtml(studio.name)}. Unfortunately, we are unable to accommodate your requested session for <strong style="color:#ffffff;">${escapeHtml(fullDate)}</strong> (${escapeHtml(data.requestedTimeSlot)}) due to studio scheduling or artist availability.
     </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:22px;">
+      ${renderSummaryRows([
+        { label: "Original Date", value: fullDate },
+        { label: "Time Window", value: data.requestedTimeSlot },
+        { label: "Artist", value: artistDisplay },
+      ])}
+    </table>
+    <p style="margin:0 0 24px 0;font-size:13px;line-height:1.7;color:#a1a1aa;">
+      We would still love to bring your piece to life. You can choose another open time online below, or reply directly to this email and our team will gladly help find an alternative window.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${SITE_URL}/inquire" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 24px;border-radius:999px;margin:5px;">
+            Choose Another Date
+          </a>
+          ${
+            studioWaLink
+              ? `<a href="${escapeHtml(studioWaLink)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#18181b;color:#34d399;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;padding:12px 22px;border-radius:999px;border:1px solid #065f46;margin:5px;">Message on WhatsApp</a>`
+              : ""
+          }
+        </td>
+      </tr>
+    </table>
+  `;
 
-    <div style="text-align: center;">
-      <a href="${SITE_URL}/inquire" class="btn" target="_blank" rel="noopener noreferrer">Choose Another Date</a>
-    </div>
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#fb7185",
+    heading: "Appointment Schedule Update",
+    badgeText: `Ref: ${ref}`,
+    badgeBg: "#4c0519",
+    badgeBorder: "#be123c",
+    badgeColor: "#fda4af",
+    bodyHtml,
+    studio,
+  });
 
-    <div class="footer">
-      ${escapeHtml(studio.studioName || "Art Heals Studio")}<br>
-      ${escapeHtml(studio.address || "Thamel, Kathmandu, Nepal")} • ${escapeHtml(studio.phone || "+977 9800000000")}
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  const text = [
+    `${studio.name} — Appointment Schedule Update`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `Thank you for your interest in getting tattooed at ${studio.name}. Unfortunately, we are unable to accommodate your requested session for ${fullDate} (${data.requestedTimeSlot}) due to studio scheduling or artist availability.`,
+    "",
+    "We would still love to bring your piece to life. You can pick another open date online or reply directly to this email so our team can arrange an alternative time:",
+    `${SITE_URL}/inquire`,
+    "",
+    `${studio.name} — ${studio.address}`,
+  ].join("\n");
 
-  return { subject, html };
+  return { subject, html, text };
 }
 
 /**
- * Generates branded HTML email for Client: Session Completed -> Aftercare Protocol & Google Review
+ * 4. Client Email: Session Completed -> Tattoo Aftercare Guide & Google Review
  */
 export function generateBookingCompletedEmail(
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
-  const subject = `Aftercare Guide & Thank You — ${studio.studioName || "Art Heals Studio"}`;
-  const mapsHref = sanitizeHttpUrl(
-    studio.googleMapsUrl,
-    DEFAULT_STUDIO.googleMapsUrl || "https://maps.google.com"
-  );
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Art Heals";
+  const hasSpecificArtist = isSpecificArtistPreference(data.preferredArtist);
+  const trustedByPhrase = hasSpecificArtist
+    ? `${data.preferredArtist!.trim()} and the ${studio.name} team`
+    : `the ${studio.name} team`;
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subject)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #09090b; color: #f4f4f5; margin: 0; padding: 40px 20px; }
-    .container { max-width: 560px; margin: 0 auto; background: #121215; border: 1px solid #27272a; border-radius: 16px; padding: 36px; }
-    .header { text-align: center; border-bottom: 1px solid #27272a; padding-bottom: 24px; margin-bottom: 28px; }
-    .title { font-size: 22px; font-weight: 300; letter-spacing: 0.05em; color: #ffffff; margin: 8px 0; }
-    .subtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.25em; color: #c5a059; font-weight: 600; }
-    .badge { display: inline-block; background: #27272a; color: #f4f4f5; font-size: 11px; padding: 4px 12px; border-radius: 9999px; margin-top: 12px; letter-spacing: 0.1em; }
-    .care-box { background: #18181b; border: 1px solid #3f3f46; border-radius: 12px; padding: 20px; margin: 24px 0; }
-    .care-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.15em; color: #ffffff; font-weight: 600; margin-bottom: 12px; }
-    .care-list { font-size: 12px; color: #d4d4d8; line-height: 1.85; margin: 0; padding-left: 18px; }
-    .cta-row { text-align: center; margin-top: 24px; }
-    .btn { display: inline-block; background: #ffffff; color: #000000; text-decoration: none; padding: 12px 22px; border-radius: 9999px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin: 6px; }
-    .btn-gold { display: inline-block; background: #18181b; color: #e5c47b; text-decoration: none; padding: 11px 22px; border-radius: 9999px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin: 6px; border: 1px solid #c5a059; }
-    .footer { text-align: center; font-size: 11px; color: #71717a; margin-top: 32px; border-top: 1px solid #27272a; padding-top: 20px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="subtitle">${escapeHtml(studio.studioName || "Art Heals Tattoo & Gallery")}</div>
-      <h1 class="title">Thank You &amp; Healing Protocol</h1>
-      <div class="badge">Session Complete • ${escapeHtml(data.bookingRef || "Art Heals")}</div>
-    </div>
+  const subject = `Thank You & Tattoo Aftercare Guide — ${studio.name}`;
+  const preheader = `Thank you for sitting with us — save your healing checklist and share your experience.`;
 
-    <p style="font-size: 14px; line-height: 1.6; color: #d4d4d8;">
-      Dear ${escapeHtml(data.clientName)},<br><br>
-      Thank you for trusting ${escapeHtml(data.preferredArtist || "our resident masters")} at ${escapeHtml(studio.studioName || "Art Heals")} with your piece. Proper healing over the next 2–3 weeks preserves crisp lines and rich pigment for life.
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
     </p>
-
-    <div class="care-box">
-      <div class="care-title">Essential First 72 Hours</div>
-      <ul class="care-list">
-        <li>Keep your studio bandage on for the duration advised by your artist before removing gently under lukewarm water.</li>
-        <li>Wash with mild, fragrance-free soap using clean fingertips and pat dry with a fresh paper towel.</li>
-        <li>Apply a thin, breathable layer of fragrance-free healing ointment 2–3 times daily — never suffocate the skin.</li>
-        <li>Avoid swimming, saunas, direct sunlight, gym sweat soaking, and picking or scratching peeling skin.</li>
-      </ul>
-    </div>
-
-    <div class="cta-row">
-      <a href="${SITE_URL}/aftercare" class="btn" target="_blank" rel="noopener noreferrer">Full Aftercare Guide</a>
-      <a href="${escapeHtml(mapsHref)}" class="btn-gold" target="_blank" rel="noopener noreferrer">Share a Google Review</a>
-    </div>
-
-    <p style="font-size: 12px; line-height: 1.6; color: #a1a1aa; text-align: center; margin-top: 20px;">
-      Have a question during healing? Reply directly to this email with a photo anytime — we are always here for your recovery.
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Thank you for trusting ${escapeHtml(trustedByPhrase)} with your tattoo. Careful aftercare over the next two to three weeks protects crisp linework and keeps your ink rich for life.
     </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #3f3f46;border-radius:12px;margin-bottom:26px;">
+      <tr>
+        <td style="padding:20px 22px;">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.18em;color:#e5c47b;font-weight:700;margin-bottom:12px;">
+            Essential First 72 Hours
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#d4d4d8;">
+            <li><strong>Bandage Care:</strong> Keep your studio wrap on for the duration advised by your artist, then remove it gently under lukewarm water.</li>
+            <li><strong>Gentle Cleansing:</strong> Wash with mild, fragrance-free soap using clean hands and pat dry with a fresh paper towel.</li>
+            <li><strong>Light Moisturizing:</strong> Apply a thin, breathable layer of fragrance-free healing ointment 2–3 times daily — avoid over-applying.</li>
+            <li><strong>Protect the Skin:</strong> Avoid swimming, saunas, direct sun exposure, heavy sweating, and picking or scratching flaking skin while healing.</li>
+          </ul>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${SITE_URL}/aftercare" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">
+            Full Aftercare Guide
+          </a>
+          <a href="${escapeHtml(studio.googleMapsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#18181b;color:#e5c47b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:12px 22px;border-radius:999px;border:1px solid #c5a059;margin:5px;">
+            Leave a Google Review
+          </a>
+        </td>
+      </tr>
+    </table>
+  `;
 
-    <div class="footer">
-      ${escapeHtml(studio.studioName || "Art Heals Studio")}<br>
-      ${escapeHtml(studio.address || "Thamel, Kathmandu, Nepal")} • ${escapeHtml(studio.phone || "+977 9800000000")}
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#c5a059",
+    heading: "Thank You & Healing Guide",
+    badgeText: `Session Complete • Ref ${ref}`,
+    badgeBg: "#27272a",
+    badgeBorder: "#3f3f46",
+    badgeColor: "#f4f4f5",
+    bodyHtml,
+    footerNote:
+      "Have a question during healing? Reply directly to this email anytime with a photo — our artists are always happy to guide your recovery.",
+    studio,
+  });
 
-  return { subject, html };
+  const text = [
+    `${studio.name} — Thank You & Tattoo Aftercare Guide`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `Thank you for trusting ${trustedByPhrase} with your tattoo. Careful aftercare over the next two to three weeks protects crisp linework and keeps your ink rich for life.`,
+    "",
+    "Essential First 72 Hours:",
+    "- Keep your studio wrap on as advised by your artist, then remove gently under lukewarm water.",
+    "- Wash with mild, fragrance-free soap using clean hands and pat dry with a fresh paper towel.",
+    "- Apply a thin, breathable layer of fragrance-free healing ointment 2–3 times daily.",
+    "- Avoid swimming, saunas, direct sun exposure, heavy sweating, and picking or scratching flaking skin.",
+    "",
+    `Full Aftercare Guide: ${SITE_URL}/aftercare`,
+    `Leave a Google Review: ${studio.googleMapsUrl}`,
+    "",
+    "Have a question while healing? Reply directly to this email anytime.",
+    `${studio.name} — ${studio.address}`,
+  ].join("\n");
+
+  return { subject, html, text };
 }
 
 /**
- * Generates formatted text for WhatsApp
+ * Generates polished WhatsApp messages aligned with the email templates
  */
 export function generateWhatsAppMessage(
   event: BookingEmailEvent,
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ): string {
+  const studio = resolveStudio(studioInput);
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
+
   if (event === "confirmed") {
-    return `*ART HEALS TATTOO STUDIO* — Session Confirmed
+    return `*${studio.name.toUpperCase()}* — Session Confirmed
 Reference: ${data.bookingRef || "Confirmed"}
 
-Hi ${data.clientName},
-Your tattoo session at Art Heals is officially confirmed!
+Hello ${data.clientName},
+Your tattoo session with us is officially confirmed.
 
-Date: ${data.requestedDate}
-Time: ${data.requestedTimeSlot}
-Artist: ${data.preferredArtist || "Resident Master"}
-Location: ${studio.address || "Thamel, Kathmandu, Nepal"}
-Google Maps: ${studio.googleMapsUrl || "https://maps.google.com"}
+*Date:* ${fullDate}
+*Time:* ${data.requestedTimeSlot} (Nepal Time)
+*Artist:* ${artistDisplay}
+*Location:* ${studio.address}
+*Directions:* ${studio.googleMapsUrl}
 
-*Pre-Session Protocol:*
-• Please arrive 15 mins early
-• Eat a full meal before arriving & hydrate well
-• Avoid alcohol/blood thinners for 48h
+*Before Your Session:*
+• Arrive 10–15 minutes early for stencil review
+• Eat a full meal beforehand & stay well hydrated
+• Avoid alcohol & blood thinners for 24–48 hours prior
+• Wear loose, comfortable clothing
 
-We look forward to creating your piece!
-Art Heals Atelier`;
+We look forward to welcoming you.
+${studio.name}`;
   }
 
   if (event === "completed") {
-    return `*ART HEALS TATTOO STUDIO* — Thank You & Aftercare
-Reference: ${data.bookingRef || "AH"}
+    return `*${studio.name.toUpperCase()}* — Thank You & Aftercare
+Reference: ${data.bookingRef || "Art Heals"}
 
-Hi ${data.clientName},
-Thank you for sitting with us today! Here is our step-by-step tattoo healing guide:
+Hello ${data.clientName},
+Thank you for trusting us with your tattoo today. Here is our step-by-step healing guide:
 ${SITE_URL}/aftercare
 
-If you loved your experience, a quick Google review means the world to our artists:
-${studio.googleMapsUrl || "https://maps.google.com"}
+If you loved your experience, a quick Google review truly supports our artists:
+${studio.googleMapsUrl}
 
-Message us anytime during healing if you have questions!
-Art Heals Atelier`;
+Message us anytime during healing if you have questions.
+${studio.name}`;
   }
 
   if (event === "cancelled") {
-    return `*ART HEALS TATTOO STUDIO* — Appointment Update
-Reference: ${data.bookingRef || "AH"}
+    return `*${studio.name.toUpperCase()}* — Appointment Update
+Reference: ${data.bookingRef || "Update"}
 
-Hi ${data.clientName},
-Your booking request for ${data.requestedDate} (${data.requestedTimeSlot}) could not be accommodated due to schedule constraints or artist availability.
+Hello ${data.clientName},
+Thank you for reaching out to us. Unfortunately, we aren't able to accommodate your requested session on ${fullDate} (${data.requestedTimeSlot}) due to studio scheduling or artist availability.
 
-Please visit our booking page to choose an alternative date or reply to this chat to discuss custom timing.
+You can pick another open window here:
+${SITE_URL}/inquire
+Or reply directly to this chat and we'll gladly arrange an alternative time.
 
 Warm regards,
-Art Heals Team`;
+${studio.name}`;
   }
 
   // "received"
-  return `*ART HEALS TATTOO STUDIO* — Request Received
+  return `*${studio.name.toUpperCase()}* — Request Received
 Reference: ${data.bookingRef || "Pending"}
 
-Hi ${data.clientName},
-We've received your tattoo booking request for ${data.requestedDate} (${data.requestedTimeSlot}).
+Hello ${data.clientName},
+We have received your tattoo booking request for ${fullDate} (${data.requestedTimeSlot}).
 
 Our resident artists are reviewing your concept and will confirm availability within 24 hours.
 
-Art Heals Atelier Kathmandu`;
+${studio.name} — Kathmandu`;
 }
 
 /**
@@ -490,7 +713,7 @@ export function getEmailAutomationStatus(studioEmail?: string) {
 /**
  * Unified notification dispatcher.
  * In Preview Mode (`dryRun: true` or missing `RESEND_API_KEY`): returns preview payload without sending.
- * In Production Mode: sends via Resend only when `RESEND_API_KEY`, `!dryRun`, and `clientEmail` are present.
+ * In Production Mode: sends HTML + plain-text email via Resend with studio Reply-To.
  */
 export async function dispatchNotification(
   event: BookingEmailEvent,
@@ -501,7 +724,10 @@ export async function dispatchNotification(
   const dryRun = options.dryRun === true;
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail = (process.env.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL).trim();
-  const replyToEmail = (studio.email || process.env.STUDIO_ALERT_EMAIL || "").trim() || undefined;
+  const resolvedStudio = resolveStudio(studio);
+  const replyToEmail =
+    (studio.email?.trim() || process.env.STUDIO_ALERT_EMAIL?.trim() || resolvedStudio.email) ||
+    undefined;
   const shouldAttemptLive = Boolean(resendApiKey) && !dryRun && Boolean(data.clientEmail?.trim());
 
   const whatsappText = generateWhatsAppMessage(event, data, studio);
@@ -509,23 +735,28 @@ export async function dispatchNotification(
 
   let emailSubject = "";
   let emailHtml = "";
+  let emailText = "";
 
   if (event === "confirmed") {
     const res = generateBookingConfirmedEmail(data, studio);
     emailSubject = res.subject;
     emailHtml = res.html;
+    emailText = res.text;
   } else if (event === "completed") {
     const res = generateBookingCompletedEmail(data, studio);
     emailSubject = res.subject;
     emailHtml = res.html;
+    emailText = res.text;
   } else if (event === "cancelled") {
     const res = generateBookingCancelledEmail(data, studio);
     emailSubject = res.subject;
     emailHtml = res.html;
+    emailText = res.text;
   } else {
     const res = generateRequestReceivedEmail(data, studio);
     emailSubject = res.subject;
     emailHtml = res.html;
+    emailText = res.text;
   }
 
   let deliveredLive = false;
@@ -547,6 +778,7 @@ export async function dispatchNotification(
           reply_to: replyToEmail,
           subject: emailSubject,
           html: emailHtml,
+          text: emailText,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -582,6 +814,7 @@ export async function dispatchNotification(
       from: fromEmail,
       subject: emailSubject,
       html: emailHtml,
+      text: emailText,
     },
     whatsapp: {
       to: data.clientPhone,
@@ -593,58 +826,123 @@ export async function dispatchNotification(
 }
 
 /**
- * Generates an internal Studio Owner Alert Email whenever a new online booking arrives.
+ * 5. Internal Studio Owner Alert Email (New Online Booking Request)
  */
 export function generateStudioNewBookingAlertEmail(
   data: BookingNotificationData,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
-  const subject = `New Booking Request [${data.bookingRef || "Art Heals"}] — ${data.clientName}`;
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Pending";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
+
+  const subject = `New Booking Request (${ref}) — ${data.clientName} · ${shortDate}`;
+  const preheader = `${data.clientName} requested ${shortDate} (${data.requestedTimeSlot}) with ${artistDisplay}.`;
+
   const clientWaLink = createWhatsAppWebLink(
     data.clientPhone,
-    `Hi ${data.clientName}, thank you for requesting a session (${data.bookingRef}) at ${studio.studioName || "Art Heals"} on ${data.requestedDate} (${data.requestedTimeSlot})!`
+    `Hello ${data.clientName}, thank you for requesting a session (${ref}) at ${studio.name} for ${shortDate} (${data.requestedTimeSlot}).`
   );
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>${escapeHtml(subject)}</title>
-</head>
-<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#09090b;color:#f4f4f5;margin:0;padding:32px 16px;">
-  <div style="max-width:560px;margin:0 auto;background:#121215;border:1px solid #27272a;border-radius:16px;padding:32px;">
-    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.25em;color:#10b981;font-weight:700;margin-bottom:8px;">
-      New Online Booking Request
-    </div>
-    <h1 style="font-size:22px;font-weight:400;margin:0 0 18px;color:#ffffff;">
-      ${escapeHtml(data.clientName)} &bull; ${escapeHtml(data.bookingRef || "Pending")}
-    </h1>
-    <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:18px;font-size:13px;line-height:1.7;">
-      <div><strong>Date:</strong> ${escapeHtml(data.requestedDate)}</div>
-      <div><strong>Time Slot:</strong> ${escapeHtml(data.requestedTimeSlot)}</div>
-      <div><strong>Artist:</strong> ${escapeHtml(data.preferredArtist || "Any Resident")}</div>
-      <div><strong>Placement / Size:</strong> ${escapeHtml(data.placement || "Consult")} &bull; ${escapeHtml(data.size || "Consult")}</div>
-      <div><strong>Email:</strong> ${escapeHtml(data.clientEmail || "Not provided")}</div>
-      <div><strong>Phone / WhatsApp:</strong> ${escapeHtml(data.clientPhone || "Not provided")}</div>
-      ${data.concept ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #27272a;"><strong>Concept:</strong> ${escapeHtml(data.concept)}</div>` : ""}
-    </div>
-    <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap;">
-      <a href="${SITE_URL}/admin" style="display:inline-block;background:#ffffff;color:#000000;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">
-        Review in Admin Desk
-      </a>
-      ${
-        clientWaLink
-          ? `<a href="${escapeHtml(clientWaLink)}" style="display:inline-block;background:#10b981;color:#000000;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">WhatsApp Client</a>`
-          : ""
-      }
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  const summaryRows = renderSummaryRows([
+    { label: "Client Name", value: data.clientName },
+    { label: "Requested Date", value: fullDate, highlight: "#34d399" },
+    { label: "Time Window", value: `${data.requestedTimeSlot} (Nepal Time)` },
+    { label: "Requested Artist", value: artistDisplay },
+    { label: "Placement", value: data.placement?.trim() || "Consult in studio" },
+    { label: "Estimated Size", value: data.size?.trim() || "Consult in studio" },
+    { label: "Client Email", value: data.clientEmail?.trim() || "Not provided" },
+    { label: "Phone / WhatsApp", value: data.clientPhone?.trim() || "Not provided" },
+  ]);
 
-  return { subject, html };
+  const bodyHtml = `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:20px;">
+      ${summaryRows}
+    </table>
+    ${
+      data.concept?.trim()
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;margin-bottom:18px;">
+            <tr>
+              <td style="padding:16px 20px;">
+                <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.18em;color:#a1a1aa;font-weight:700;margin-bottom:6px;">
+                  Tattoo Concept
+                </div>
+                <div style="font-size:13px;line-height:1.65;color:#e4e4e7;">
+                  ${escapeHtml(data.concept.trim())}
+                </div>
+              </td>
+            </tr>
+          </table>`
+        : ""
+    }
+    ${
+      data.healthNotes?.trim()
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#1c160d;border:1px solid #78350f;border-radius:12px;margin-bottom:22px;">
+            <tr>
+              <td style="padding:14px 18px;">
+                <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.18em;color:#fbbf24;font-weight:700;margin-bottom:4px;">
+                  Client Health &amp; Skin Notes
+                </div>
+                <div style="font-size:13px;line-height:1.6;color:#fde68a;">
+                  ${escapeHtml(data.healthNotes.trim())}
+                </div>
+              </td>
+            </tr>
+          </table>`
+        : ""
+    }
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${SITE_URL}/admin" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">
+            Review in Admin Desk
+          </a>
+          ${
+            clientWaLink
+              ? `<a href="${escapeHtml(clientWaLink)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#10b981;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">WhatsApp Client</a>`
+              : ""
+          }
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: "New Online Booking Request",
+    eyebrowColor: "#34d399",
+    heading: data.clientName,
+    badgeText: `Pending Review • Ref ${ref}`,
+    badgeBg: "#422006",
+    badgeBorder: "#b45309",
+    badgeColor: "#fde68a",
+    bodyHtml,
+    footerNote: "Tip: Hit Reply on this email to respond directly to the client's inbox.",
+    studio,
+  });
+
+  const text = [
+    `New Online Booking Request (${ref})`,
+    "",
+    `Client: ${data.clientName}`,
+    `Date: ${fullDate}`,
+    `Time: ${data.requestedTimeSlot} (Nepal Time)`,
+    `Artist: ${artistDisplay}`,
+    `Placement: ${data.placement?.trim() || "Consult"} | Size: ${data.size?.trim() || "Consult"}`,
+    `Email: ${data.clientEmail?.trim() || "Not provided"}`,
+    `Phone / WhatsApp: ${data.clientPhone?.trim() || "Not provided"}`,
+    data.concept?.trim() ? `\nConcept:\n${data.concept.trim()}` : "",
+    data.healthNotes?.trim() ? `\nHealth & Skin Notes:\n${data.healthNotes.trim()}` : "",
+    "",
+    `Review in Admin Desk: ${SITE_URL}/admin`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return { subject, html, text };
 }
 
 /**
@@ -659,7 +957,7 @@ export async function dispatchStudioAlertEmail(
   const recipient = (process.env.STUDIO_ALERT_EMAIL || studio.email || "").trim();
   const fromEmail = (process.env.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL).trim();
 
-  const { subject, html } = generateStudioNewBookingAlertEmail(data, studio);
+  const { subject, html, text } = generateStudioNewBookingAlertEmail(data, studio);
 
   if (!resendApiKey || !recipient) {
     return { deliveredLive: false, to: recipient, subject, error: null as string | null };
@@ -678,6 +976,7 @@ export async function dispatchStudioAlertEmail(
         reply_to: data.clientEmail?.trim() || undefined,
         subject,
         html,
+        text,
       }),
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -702,14 +1001,15 @@ export async function dispatchStudioAlertEmail(
 }
 
 /**
- * Sends a live verification test email from Admin -> Studio Info.
+ * 6. Live Verification Test Email from Admin -> Studio Info
  */
 export async function sendTestStudioEmail(
   recipientEmail: string,
-  studio: StudioInfo = DEFAULT_STUDIO
+  studioInput: StudioInfo = DEFAULT_STUDIO
 ) {
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail = (process.env.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL).trim();
+  const studio = resolveStudio(studioInput);
   const to = recipientEmail.trim();
 
   if (!resendApiKey) {
@@ -722,31 +1022,54 @@ export async function sendTestStudioEmail(
     };
   }
 
-  const subject = `Email Automation Live — ${studio.studioName || "Art Heals Studio"}`;
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
-<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#09090b;color:#f4f4f5;margin:0;padding:36px 16px;">
-  <div style="max-width:520px;margin:0 auto;background:#121215;border:1px solid #27272a;border-radius:16px;padding:32px;text-align:center;">
-    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.25em;color:#10b981;font-weight:700;margin-bottom:10px;">
-      Resend Live Connection Verified
-    </div>
-    <h1 style="font-size:22px;font-weight:400;margin:0 0 14px;color:#ffffff;">
-      ${escapeHtml(studio.studioName || "Art Heals Tattoo Studio")}
-    </h1>
-    <p style="font-size:13px;line-height:1.7;color:#a1a1aa;margin:0 0 20px;">
-      Your automated email pipeline is active and authenticated. Clients now receive instant branded receipts, confirmations with Google Calendar links, and post-session aftercare guides.
+  const kathmanduNow = new Intl.DateTimeFormat("en-US", {
+    timeZone: STUDIO_TIMEZONE,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date());
+
+  const subject = `Email Automation Verified — ${studio.name}`;
+  const preheader = `Your live Resend email pipeline for ${studio.name} is active and authenticated.`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;text-align:center;">
+      Your automated email pipeline is live and authenticated. Clients now receive instant booking receipts, confirmations with Google Calendar links, and post-session aftercare guides.
     </p>
-    <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:14px;font-size:12px;color:#d4d4d8;text-align:left;line-height:1.8;">
-      <div><strong>Sender:</strong> ${escapeHtml(fromEmail)}</div>
-      <div><strong>Reply-To:</strong> ${escapeHtml(studio.email || to)}</div>
-      <div><strong>Timestamp:</strong> ${escapeHtml(new Date().toUTCString())}</div>
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;">
+      ${renderSummaryRows([
+        { label: "Sender", value: fromEmail },
+        { label: "Reply-To Inbox", value: studio.email || to },
+        { label: "Verified At (Kathmandu)", value: kathmanduNow, highlight: "#34d399" },
+      ])}
+    </table>
+  `;
+
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: "Resend Live Connection",
+    eyebrowColor: "#34d399",
+    heading: "Email Automation Is Live",
+    badgeText: "Authenticated • Ready",
+    badgeBg: "#064e3b",
+    badgeBorder: "#059669",
+    badgeColor: "#a7f3d0",
+    bodyHtml,
+    studio,
+  });
+
+  const text = [
+    `${studio.name} — Email Automation Verified`,
+    "",
+    "Your automated email pipeline is live and authenticated.",
+    `Sender: ${fromEmail}`,
+    `Reply-To Inbox: ${studio.email || to}`,
+    `Verified At (Kathmandu): ${kathmanduNow}`,
+  ].join("\n");
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -758,9 +1081,10 @@ export async function sendTestStudioEmail(
       body: JSON.stringify({
         from: fromEmail,
         to: [to],
-        reply_to: studio.email?.trim() || undefined,
+        reply_to: studio.email || undefined,
         subject,
         html,
+        text,
       }),
     });
 
