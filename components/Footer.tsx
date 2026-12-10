@@ -32,8 +32,8 @@ export default function Footer() {
       <div className="max-w-screen-2xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12 md:gap-20">
         {/* Brand */}
         <div className="flex flex-col gap-8">
-          <div className="w-24 h-24 relative opacity-80 hover:opacity-100 transition-opacity duration-700 contrast-125">
-            <Image src="/images/branding/logo.svg" alt={studioName} fill className="object-contain" />
+          <div className="w-36 h-[134px] relative opacity-95 hover:opacity-100 transition-opacity duration-500">
+            <Image src="/images/branding/logo.svg" alt={studioName} fill className="object-contain object-left" />
           </div>
           <StudioStatusBadge
             openTime={settings?.openTime}

@@ -82,26 +82,15 @@ export default function Navbar() {
         >
           <motion.div
             style={{ scale: logoScale }}
-            className="w-12 h-12 md:w-16 md:h-16 lg:w-20 lg:h-20 relative flex items-center justify-center origin-left"
+            className="w-[78px] h-[73px] md:w-[96px] md:h-[90px] lg:w-[112px] lg:h-[104px] relative flex items-center justify-center origin-left drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
           >
             <Image
               src="/images/branding/logo.svg"
-              alt="Art Heals"
+              alt="Art Heals Tattoo & Gallery"
               fill
               priority
               className="object-contain"
             />
-          </motion.div>
-          <motion.div
-            style={{ scale: logoScale }}
-            className="flex flex-col items-start mt-2 origin-left opacity-90 group-hover:opacity-100 transition-opacity"
-          >
-            <span className="font-serif text-white text-xs md:text-sm tracking-[0.2em] uppercase font-light">
-              Art Heals.
-            </span>
-            <span className="font-sans text-white/50 text-[7px] md:text-[9px] tracking-[0.4em] uppercase font-medium mt-0.5">
-              Est. Feb 2026
-            </span>
           </motion.div>
         </Link>
 

@@ -1387,7 +1387,7 @@ export default function CustomAdminDashboard() {
           {/* Atelier Brand Header */}
           <div className="flex flex-col items-center gap-3 text-center">
             <div className="w-16 h-16 relative mb-2 flex items-center justify-center rounded-2xl bg-white/[0.03] border border-white/10 p-3">
-              <Image src="/images/branding/logo.svg" alt="Art Heals" fill className="object-contain p-2" />
+              <Image src="/images/branding/logo-mark.svg" alt="Art Heals" fill className="object-contain p-2.5" />
             </div>
             <span className="font-sans text-[9px] tracking-[0.5em] uppercase text-white/40">
               Art Heals Studio & Atelier
@@ -1544,7 +1544,7 @@ export default function CustomAdminDashboard() {
       <header className="border-b border-white/10 bg-zinc-950/80 backdrop-blur-md px-6 lg:px-12 py-6 flex justify-between items-center sticky top-0 z-40">
         <div className="flex items-center gap-4">
           <div className="w-10 h-10 relative">
-            <Image src="/images/branding/logo.svg" alt="Art Heals" fill className="object-contain" />
+            <Image src="/images/branding/logo-mark.svg" alt="Art Heals" fill className="object-contain" />
           </div>
           <div className="flex flex-col">
             <span className="font-serif text-lg tracking-wider font-light">
