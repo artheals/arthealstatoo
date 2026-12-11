@@ -57,15 +57,12 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     });
     expect(artistAnalyticsStatus).toBe(403);
 
-    // Verify Artist Tab Navigation isolation:
-    // Hover over sidebar to expand labels
-    await page.locator('aside').hover();
-    await expect(page.locator('aside button[title*="Workstation"], aside button:has-text("Workstation")').first()).toBeVisible();
-    await expect(page.locator('aside button[title*="My Bookings"], aside button:has-text("My Bookings")').first()).toBeVisible();
-    await expect(page.locator('aside button:has-text("Studio Info"), aside button[title*="Studio Info"]')).toHaveCount(0);
-    await expect(page.locator('aside button:has-text("Staff & Team"), aside button[title*="Staff & Team"]')).toHaveCount(0);
-    await expect(page.locator('aside button:has-text("Healing Projects"), aside button[title*="Healing Projects"]')).toHaveCount(0);
-    await expect(page.locator('aside button:has-text("Aftercare"), aside button[title*="Aftercare"]')).toHaveCount(0);
+    // Verify Artist Card Hub Navigation isolation:
+    await expect(page.locator('[data-testid="hub-card-bookings"]')).toBeVisible();
+    await expect(page.locator('[data-testid="hub-card-settings"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="hub-card-staff"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="hub-card-healingProjects"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="hub-card-aftercare"]')).toHaveCount(0);
 
     // Verify Artist Personal Bento Stats
     await expect(page.locator('text=My Total Clients')).toBeVisible();
@@ -104,9 +101,7 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await expect(editWorkstationBtn).toBeVisible({ timeout: 10000 });
 
     // ─── STEP 2.2: ARTIST BOOKINGS TAB ISOLATION (NO APPROVE/DECLINE) ─
-    await page.locator('aside').hover();
-    const artistBookingsTab = page.locator('aside button[title*="My Bookings"], aside button:has-text("My Bookings")').first();
-    await artistBookingsTab.click();
+    await page.locator('[data-testid="hub-card-bookings"]').click();
 
     await expect(page.getByRole('heading', { name: /Studio Bookings/i })).toBeVisible({ timeout: 10000 });
 
@@ -183,9 +178,7 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
 
     // ─── STEP 5: VERIFY ANALYTICS & ARTIST LEADERBOARD ────────────
-    await page.locator('aside').hover();
-    const analyticsTabBtn = page.locator('aside button[title*="Analytics"], aside button:has-text("Analytics")').first();
-    await analyticsTabBtn.click();
+    await page.locator('[data-testid="hub-card-analytics"]').click();
 
     await expect(page.getByRole('heading', { name: /Artist Analytics/i })).toBeVisible({ timeout: 10000 });
     await expect(page.locator('text=Resident Artist Leaderboard')).toBeVisible();
@@ -197,9 +190,8 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await expect(artistRow).toContainText(artist.email);
 
     // ─── STEP 6: VERIFY BOOKINGS ENGINE & REFERRED-BY BADGE ────────
-    await page.locator('aside').hover();
-    const bookingsTabBtn = page.locator('aside button[title*="Bookings"], aside button:has-text("Bookings Engine")').first();
-    await bookingsTabBtn.click();
+    await page.locator('[data-testid="section-switcher-btn"]').click();
+    await page.locator('[data-testid="switcher-item-bookings"]').click();
 
     await expect(page.getByRole('heading', { name: /Studio Bookings/i })).toBeVisible({ timeout: 10000 });
 

@@ -5,7 +5,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard,
   Settings,
   Image as ImageIcon,
   Inbox,
@@ -33,14 +32,12 @@ import {
   Sparkles,
   Archive,
   RotateCcw,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pin,
   UserPlus,
   PhoneCall,
   Palette,
   Trophy,
   TrendingUp,
+  ArrowRight,
 } from "lucide-react";
 import {
   getSiteSettings,
@@ -62,6 +59,12 @@ import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/Con
 import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import BookingsEngine from "@/components/admin/BookingsEngine";
 import EmailAutomationCard from "@/components/admin/EmailAutomationCard";
+import {
+  AdminCardHubGrid,
+  AdminSectionBreadcrumb,
+  type AdminTabId,
+  type AdminSectionCardItem,
+} from "@/components/admin/AdminNavigation";
 import EditArtistModal from "@/components/ui/EditArtistModal";
 import EditAftercareModal from "@/components/ui/EditAftercareModal";
 import EditHealingProjectModal from "@/components/ui/EditHealingProjectModal";
@@ -81,6 +84,33 @@ import {
 } from "@/lib/image-optimize";
 import type { StaffMember } from "@/types/supabase";
 
+const ALL_ADMIN_TABS: readonly AdminTabId[] = [
+  "overview",
+  "analytics",
+  "bookings",
+  "staff",
+  "portfolio",
+  "artists",
+  "aftercare",
+  "healingProjects",
+  "settings",
+];
+
+function sanitizeTabForRole(
+  raw: string | null | undefined,
+  role?: string | null
+): AdminTabId {
+  const candidate = (raw || "").trim() as AdminTabId;
+  if (!ALL_ADMIN_TABS.includes(candidate)) return "overview";
+  if (role === "artist") {
+    return candidate === "bookings" ? "bookings" : "overview";
+  }
+  if (role !== "admin" && (candidate === "staff" || candidate === "settings")) {
+    return "overview";
+  }
+  return candidate;
+}
+
 export default function CustomAdminDashboard() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -99,10 +129,8 @@ export default function CustomAdminDashboard() {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authError, setAuthError] = useState("");
 
-  // Streamlined Operational Tabs (Industry standard Atelier layout)
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "analytics" | "settings" | "staff" | "portfolio" | "artists" | "aftercare" | "healingProjects" | "bookings"
-  >("overview");
+  // Hub & Spoke Active Section (URL-synced via ?section=...)
+  const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
 
   // Analytics & Leaderboard State
   const [analyticsData, setAnalyticsData] = useState<{
@@ -263,30 +291,35 @@ export default function CustomAdminDashboard() {
     }, 4000);
   }, []);
 
-  // Collapsible Sidebar State (Slim rail + hover expand + pin toggle)
-  const [isSidebarPinned, setIsSidebarPinned] = useState(false);
-  const [isSidebarHovered, setIsSidebarHovered] = useState(false);
+  // Hub & Spoke URL-synced navigation (supports browser Back/Forward & refresh)
+  const navigateToTab = useCallback(
+    (nextTab: AdminTabId, options?: { replace?: boolean }) => {
+      const safeTab = sanitizeTabForRole(nextTab, currentUserRoleRef.current);
+      setActiveTab(safeTab);
+      if (typeof window !== "undefined") {
+        const nextUrl =
+          safeTab === "overview"
+            ? "/admin"
+            : `/admin?section=${encodeURIComponent(safeTab)}`;
+        if (options?.replace) {
+          window.history.replaceState({ section: safeTab }, "", nextUrl);
+        } else if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+          window.history.pushState({ section: safeTab }, "", nextUrl);
+        }
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("artheals_admin_sidebar_pinned");
-      if (saved !== null) {
-        setIsSidebarPinned(saved === "true");
-      }
-    } catch {}
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      setActiveTab(sanitizeTabForRole(params.get("section"), currentUserRoleRef.current));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
   }, []);
-
-  const togglePinSidebar = () => {
-    setIsSidebarPinned((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("artheals_admin_sidebar_pinned", String(next));
-      } catch {}
-      return next;
-    });
-  };
-
-  const isSidebarExpanded = isSidebarPinned || isSidebarHovered;
 
   const loadAnalytics = useCallback(async () => {
     try {
@@ -390,6 +423,11 @@ export default function CustomAdminDashboard() {
               currentUserRoleRef.current = data.user.role;
               setCurrentUser(data.user);
             }
+            if (typeof window !== "undefined") {
+              const params = new URLSearchParams(window.location.search);
+              const restoredTab = sanitizeTabForRole(params.get("section"), data.user?.role);
+              setActiveTab(restoredTab);
+            }
             await loadData(data.user?.role);
           }
         }
@@ -451,6 +489,11 @@ export default function CustomAdminDashboard() {
           currentUserRoleRef.current = data.user.role;
           setCurrentUser(data.user);
         }
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const restoredTab = sanitizeTabForRole(params.get("section"), data.user?.role);
+          setActiveTab(restoredTab);
+        }
         setPasswordInput("");
         await loadData(data.user?.role);
         showToast(`Welcome back, ${data.user?.name || "Master Atelier"}.`);
@@ -476,6 +519,9 @@ export default function CustomAdminDashboard() {
     setStaffList([]);
     setAnalyticsData(null);
     setActiveTab("overview");
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", "/admin");
+    }
     showToast("Signed out of Atelier Dashboard.");
   };
 
@@ -1403,8 +1449,6 @@ export default function CustomAdminDashboard() {
   const confirmedBookingsCount = activeBookings.filter((b) => b.status === "confirmed").length;
   const completedBookingsCount = activeBookings.filter((b) => b.status === "completed").length;
 
-  const totalActionableCount = pendingBookingsCount;
-
   const openManualBooking = useCallback((prefill?: { date?: string; slot?: string }) => {
     setManualBookingPrefill(prefill ?? null);
     setIsManualBookingOpen(true);
@@ -1413,11 +1457,11 @@ export default function CustomAdminDashboard() {
   // Restrict tabs by role (Artist: overview/bookings; Manager: no staff/settings)
   useEffect(() => {
     if (isArtist && activeTab !== "overview" && activeTab !== "bookings") {
-      setActiveTab("overview");
+      navigateToTab("overview", { replace: true });
     } else if (!isAdmin && (activeTab === "staff" || activeTab === "settings")) {
-      setActiveTab("overview");
+      navigateToTab("overview", { replace: true });
     }
-  }, [isArtist, isAdmin, activeTab]);
+  }, [isArtist, isAdmin, activeTab, navigateToTab]);
 
   // 🔄 Initial Session Loading Spinner
   if (isCheckingSession) {
@@ -1566,21 +1610,133 @@ export default function CustomAdminDashboard() {
     );
   }
 
-  const adminTabs = isArtist
+  const adminSections: AdminSectionCardItem[] = isArtist
     ? [
-        { id: "overview" as const, label: "Workstation", icon: LayoutDashboard },
-        { id: "bookings" as const, label: "My Bookings", icon: CalendarCheck, badge: pendingBookingsCount },
+        {
+          id: "bookings",
+          label: "My Bookings",
+          description: "View your upcoming tattoo sessions, check client details, and log direct bookings.",
+          ctaLabel: "Open My Bookings",
+          group: "operations",
+          icon: CalendarCheck,
+          badgeText:
+            pendingBookingsCount > 0
+              ? `${pendingBookingsCount} Pending`
+              : `${activeBookings.length} Active`,
+          badgeTone: pendingBookingsCount > 0 ? "amber" : "emerald",
+          accentTone: "emerald",
+          highlight: pendingBookingsCount > 0,
+        },
       ]
     : [
-        { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
-        { id: "analytics" as const, label: "Analytics & Leaderboard", icon: Trophy },
-        { id: "bookings" as const, label: "Bookings Engine", icon: CalendarCheck, badge: totalActionableCount },
-        ...(isAdmin ? [{ id: "staff" as const, label: "Staff & Team", icon: ShieldCheck, badge: activeStaff.length }] : []),
-        { id: "portfolio" as const, label: "Media & Gallery", icon: ImageIcon, badge: artworks.length },
-        { id: "artists" as const, label: "The Masters", icon: Users, badge: artists.length },
-        { id: "aftercare" as const, label: "Aftercare", icon: HeartHandshake, badge: aftercareList.length },
-        { id: "healingProjects" as const, label: "Healing Projects", icon: BookOpen, badge: healingProjects.length },
-        ...(isAdmin ? [{ id: "settings" as const, label: "Studio Info", icon: Settings }] : []),
+        {
+          id: "bookings",
+          label: "Bookings Engine",
+          description:
+            "Review client requests, assign start times & durations, and send email confirmations.",
+          ctaLabel: "Open Bookings",
+          group: "operations",
+          icon: CalendarCheck,
+          badgeText:
+            pendingBookingsCount > 0
+              ? `${pendingBookingsCount} Pending`
+              : `${confirmedBookingsCount} Confirmed`,
+          badgeTone: pendingBookingsCount > 0 ? "amber" : "emerald",
+          accentTone: "emerald",
+          highlight: pendingBookingsCount > 0,
+        },
+        {
+          id: "analytics",
+          label: "Analytics & Leaderboard",
+          description:
+            "Track studio booking volume, conversion rates, and artist referral performance.",
+          ctaLabel: "View Analytics",
+          group: "operations",
+          icon: Trophy,
+          badgeText: `${bookings.length} Total`,
+          badgeTone: "gold",
+          accentTone: "gold",
+        },
+        ...(isAdmin
+          ? [
+              {
+                id: "staff" as const,
+                label: "Staff & Team",
+                description:
+                  "Add resident artists or managers, reset passwords, and control dashboard roles.",
+                ctaLabel: "Manage Team",
+                group: "operations" as const,
+                icon: ShieldCheck,
+                badgeText: `${activeStaff.length} Active`,
+                badgeTone: "neutral" as const,
+                accentTone: "sky" as const,
+              },
+            ]
+          : []),
+        {
+          id: "portfolio",
+          label: "Media & Gallery",
+          description:
+            "Upload tattoo portfolio pieces, arrange style tabs, and replace homepage photographs.",
+          ctaLabel: "Open Gallery",
+          group: "content",
+          icon: ImageIcon,
+          badgeText: `${artworks.length} Photos`,
+          badgeTone: "neutral",
+          accentTone: "neutral",
+        },
+        {
+          id: "artists",
+          label: "The Masters",
+          description:
+            "Add, edit, and showcase resident and guest tattoo artists on your public website.",
+          ctaLabel: "Manage Artists",
+          group: "content",
+          icon: Users,
+          badgeText: `${artists.length} Artists`,
+          badgeTone: "neutral",
+          accentTone: "neutral",
+        },
+        {
+          id: "healingProjects",
+          label: "Healing Projects",
+          description:
+            "Publish scar cover-ups and client healing stories featured on the homepage & archive.",
+          ctaLabel: "Manage Stories",
+          group: "content",
+          icon: BookOpen,
+          badgeText: `${healingProjects.length} Stories`,
+          badgeTone: "neutral",
+          accentTone: "neutral",
+        },
+        {
+          id: "aftercare",
+          label: "Aftercare",
+          description:
+            "Edit stage-by-stage tattoo healing instructions and care tips shown to clients.",
+          ctaLabel: "Edit Aftercare",
+          group: "content",
+          icon: HeartHandshake,
+          badgeText: `${aftercareList.length} Guides`,
+          badgeTone: "neutral",
+          accentTone: "neutral",
+        },
+        ...(isAdmin
+          ? [
+              {
+                id: "settings" as const,
+                label: "Studio Info",
+                description:
+                  "Set opening hours, weekly closed days, holiday dates, contact details & email alerts.",
+                ctaLabel: "Open Settings",
+                group: "content" as const,
+                icon: Settings,
+                badgeText: settings.isTemporarilyClosed ? "Closed" : "Open",
+                badgeTone: settings.isTemporarilyClosed ? ("rose" as const) : ("emerald" as const),
+                accentTone: "neutral" as const,
+              },
+            ]
+          : []),
       ];
 
   // 📊 DASHBOARD WHEN AUTHENTICATED
@@ -1605,180 +1761,77 @@ export default function CustomAdminDashboard() {
       </AnimatePresence>
 
       {/* Header */}
-      <header className="border-b border-white/10 bg-zinc-950/80 backdrop-blur-md px-6 lg:px-12 py-6 flex justify-between items-center sticky top-0 z-40">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 relative">
-            <Image src="/images/branding/logo-mark.png" alt="Art Heals" fill sizes="40px" className="object-contain" />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-serif text-lg tracking-wider font-light">
-              {isArtist ? `Artist Workstation — ${currentUser?.name}` : "Art Heals Atelier"}
-            </span>
-            <span className="text-[9px] tracking-[0.4em] uppercase text-emerald-400 font-mono flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              {isArtist
-                ? `Resident Artist (${currentUser?.email})`
-                : isAdmin
-                ? "Authenticated Master Atelier"
-                : `Studio Manager (${currentUser?.email})`}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <header className="border-b border-white/10 bg-zinc-950/85 backdrop-blur-md px-4 sm:px-6 lg:px-12 py-4 sm:py-5 sticky top-0 z-40">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap justify-between items-center gap-3">
           <button
             type="button"
-            data-testid="header-manual-booking-btn"
-            onClick={() => setIsManualBookingOpen(true)}
-            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-sans tracking-wider uppercase font-bold px-4 py-2 rounded-full transition-all shadow-md shadow-emerald-500/20 cursor-pointer"
+            onClick={() => navigateToTab("overview")}
+            title={activeTab !== "overview" ? "Back to All Sections" : "Art Heals Atelier Hub"}
+            className="flex items-center gap-3.5 text-left group cursor-pointer rounded-xl pr-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
           >
-            <Plus size={14} strokeWidth={2.5} />
-            <span>{isArtist ? "Book Client" : "Manual Entry"}</span>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 relative shrink-0">
+              <Image src="/images/branding/logo-mark.png" alt="Art Heals" fill sizes="40px" className="object-contain" />
+            </div>
+            <div className="flex flex-col">
+              <span className="font-serif text-base sm:text-lg tracking-wider font-light text-white group-hover:text-emerald-300 transition-colors">
+                {isArtist ? `Artist Workstation — ${currentUser?.name}` : "Art Heals Atelier"}
+              </span>
+              <span className="text-[9px] tracking-[0.32em] uppercase text-emerald-400 font-mono flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {isArtist
+                  ? `Resident Artist (${currentUser?.email})`
+                  : isAdmin
+                  ? "Authenticated Master Atelier"
+                  : `Studio Manager (${currentUser?.email})`}
+              </span>
+            </div>
           </button>
 
-          <Link
-            href="/"
-            target="_blank"
-            className="flex items-center gap-2 text-white/60 hover:text-white text-xs font-sans tracking-widest uppercase transition-colors px-4 py-2 border border-white/10 rounded-full bg-white/5"
-          >
-            <span>View Live Site</span>
-            <ExternalLink size={12} />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              data-testid="header-manual-booking-btn"
+              onClick={() => setIsManualBookingOpen(true)}
+              className="min-h-[40px] flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-sans tracking-wider uppercase font-bold px-4 py-2 rounded-full transition-all shadow-md shadow-emerald-500/20 cursor-pointer"
+            >
+              <Plus size={14} strokeWidth={2.5} />
+              <span>{isArtist ? "Book Client" : "Manual Entry"}</span>
+            </button>
 
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 text-red-400 hover:text-red-300 text-xs font-sans tracking-widest uppercase transition-colors px-4 py-2 border border-red-500/20 rounded-full bg-red-500/10 cursor-pointer"
-          >
-            <LogOut size={14} />
-            <span>Lock Studio</span>
-          </button>
+            <Link
+              href="/"
+              target="_blank"
+              className="min-h-[40px] flex items-center gap-2 text-white/65 hover:text-white text-xs font-sans tracking-widest uppercase transition-colors px-3.5 sm:px-4 py-2 border border-white/10 rounded-full bg-white/5"
+            >
+              <span className="hidden sm:inline">View Live Site</span>
+              <span className="sm:hidden">Live Site</span>
+              <ExternalLink size={12} />
+            </Link>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="min-h-[40px] flex items-center gap-2 text-red-400 hover:text-red-300 text-xs font-sans tracking-widest uppercase transition-colors px-3.5 sm:px-4 py-2 border border-red-500/20 rounded-full bg-red-500/10 cursor-pointer"
+            >
+              <LogOut size={14} />
+              <span className="hidden sm:inline">Lock Studio</span>
+              <span className="sm:hidden">Lock</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Container */}
-      <div className="flex-1 flex flex-col lg:flex-row max-w-[1720px] w-full mx-auto">
-        {/* Mobile Navigation Bar (< lg) */}
-        <div className="lg:hidden w-full border-b border-white/10 p-3 flex flex-row gap-2 overflow-x-auto no-scrollbar bg-zinc-950/80 backdrop-blur-md sticky top-[89px] z-20">
-          {adminTabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-sans text-xs tracking-widest uppercase transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  isActive
-                    ? "bg-white text-black font-bold shadow-md"
-                    : "text-white/60 hover:text-white bg-white/5"
-                }`}
-              >
-                <Icon size={14} />
-                <span>{tab.label}</span>
-                {tab.badge !== undefined && tab.badge > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Desktop Collapsible Rail + Hover-to-Expand Sidebar (>= lg) */}
-        <div
-          className={`hidden lg:block relative shrink-0 transition-[width] duration-300 ease-in-out z-30 ${
-            isSidebarPinned ? "w-64 xl:w-72" : "w-[76px]"
-          }`}
-        >
-          <aside
-            onMouseEnter={() => setIsSidebarHovered(true)}
-            onMouseLeave={() => setIsSidebarHovered(false)}
-            className={`sticky top-[89px] h-[calc(100vh-89px)] flex flex-col justify-between border-r border-white/10 bg-zinc-950/95 backdrop-blur-2xl transition-[width,box-shadow,padding] duration-300 ease-in-out py-6 ${
-              isSidebarExpanded
-                ? "w-64 xl:w-72 shadow-[14px_0_40px_rgba(0,0,0,0.8)] px-4"
-                : "w-[76px] px-3"
-            }`}
-          >
-            {/* Nav Tabs */}
-            <div className="flex flex-col gap-2 flex-1">
-              {adminTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    title={!isSidebarExpanded ? `${tab.label}${tab.badge ? ` (${tab.badge})` : ""}` : undefined}
-                    className={`group flex items-center rounded-xl font-sans text-xs tracking-widest uppercase transition-all text-left whitespace-nowrap cursor-pointer w-full relative ${
-                      isSidebarExpanded ? "px-4 py-3.5 gap-3" : "px-0 py-3.5 justify-center"
-                    } ${
-                      isActive
-                        ? "bg-white text-black font-bold shadow-lg"
-                        : "text-white/60 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <div className="relative flex items-center justify-center shrink-0">
-                      <Icon size={18} className="shrink-0" />
-                      {!isSidebarExpanded && tab.badge !== undefined && tab.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-zinc-950 animate-pulse" />
-                      )}
-                    </div>
-
-                    {isSidebarExpanded && (
-                      <div className="flex items-center justify-between min-w-0 flex-1 overflow-hidden">
-                        <span className="truncate">{tab.label}</span>
-                        {tab.badge !== undefined && tab.badge > 0 ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
-                              isActive
-                                ? "bg-black text-white"
-                                : tab.id === "bookings"
-                                ? "bg-emerald-500 text-black font-extrabold"
-                                : "bg-white/20 text-white"
-                            }`}
-                          >
-                            {tab.badge}
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Pin / Collapse Toggle Bar */}
-            <div className={`pt-4 border-t border-white/10 flex flex-col gap-1 ${!isSidebarExpanded ? "items-center" : ""}`}>
-              <button
-                type="button"
-                onClick={togglePinSidebar}
-                title={isSidebarPinned ? "Unpin sidebar (auto-collapses to slim icon rail)" : "Pin sidebar open"}
-                className={`flex items-center rounded-xl text-xs font-sans tracking-widest uppercase transition-all cursor-pointer ${
-                  isSidebarExpanded
-                    ? "px-4 py-3 w-full justify-between hover:bg-white/5 text-white/50 hover:text-white"
-                    : "w-10 h-10 justify-center hover:bg-white/5 text-white/40 hover:text-white"
-                } ${isSidebarPinned ? "text-[#C5A059] bg-[#C5A059]/10 border border-[#C5A059]/20" : "border border-transparent"}`}
-              >
-                <div className="flex items-center gap-3">
-                  {isSidebarPinned ? (
-                    <PanelLeftClose size={16} className="text-[#C5A059] shrink-0" />
-                  ) : (
-                    <PanelLeftOpen size={16} className="shrink-0" />
-                  )}
-                  {isSidebarExpanded && (
-                    <span className="text-[10px] tracking-wider truncate">
-                      {isSidebarPinned ? "Sidebar Pinned" : "Pin Sidebar"}
-                    </span>
-                  )}
-                </div>
-                {isSidebarExpanded && (
-                  <Pin size={12} className={isSidebarPinned ? "text-[#C5A059] fill-[#C5A059] shrink-0" : "opacity-30 shrink-0"} />
-                )}
-              </button>
-            </div>
-          </aside>
-        </div>
-
-        {/* Content Area */}
-        <main className="flex-1 p-6 lg:p-12 overflow-y-auto">
+      {/* Main Full-Width Hub & Spoke Workspace (Zero Sidebar Clutter) */}
+      <div className="flex-1 w-full">
+        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-8 lg:py-10">
+          {/* Persistent Back-to-Hub Breadcrumb + Quick Switcher inside any sub-section */}
+          {activeTab !== "overview" && (
+            <AdminSectionBreadcrumb
+              activeTab={activeTab}
+              sections={adminSections}
+              onNavigate={(tab) => navigateToTab(tab)}
+            />
+          )}
           {/* TAB 1: OVERVIEW — ROLE SPECIFIC */}
           {activeTab === "overview" && isArtist && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-10">
@@ -1869,11 +1922,13 @@ export default function CustomAdminDashboard() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveTab("bookings")}
-                    className="text-xs font-mono uppercase tracking-wider text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 cursor-pointer"
+                    data-testid="hub-card-bookings"
+                    onClick={() => navigateToTab("bookings")}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-mono uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <span>View in Bookings Engine ({activeBookings.length})</span>
-                    <ExternalLink size={12} />
+                    <CalendarCheck size={14} />
+                    <span>Open My Bookings ({activeBookings.length})</span>
+                    <ArrowRight size={13} />
                   </button>
                 </div>
 
@@ -1958,93 +2013,81 @@ export default function CustomAdminDashboard() {
             </motion.div>
           )}
 
-          {/* TAB 1: OVERVIEW — MASTER ADMIN */}
+          {/* TAB 1: OVERVIEW — MASTER ADMIN / MANAGER CARD HUB */}
           {activeTab === "overview" && !isArtist && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-10">
               <div className="flex flex-col gap-2">
-                <h1 className="text-3xl md:text-5xl font-serif">Welcome back, <span className="italic">Master Atelier.</span></h1>
-                <p className="text-white/50 font-sans text-sm font-light">Real-time control room for client bookings, studio schedule availability, and atelier requests.</p>
+                <span className="font-sans text-[10px] uppercase tracking-[0.3em] text-emerald-400 font-semibold">
+                  Studio Control Room
+                </span>
+                <h1 className="text-3xl md:text-5xl font-serif">
+                  Welcome back, <span className="italic">Master Atelier.</span>
+                </h1>
+                <p className="text-white/50 font-sans text-sm font-light max-w-2xl">
+                  Pick a section below to manage client bookings, resident artists, portfolio gallery, or studio settings.
+                </p>
               </div>
 
-              {/* Business Booking Pipeline Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {/* Card 1: Pending Bookings */}
-                <div className="bg-amber-500/10 border border-amber-500/20 p-6 md:p-8 rounded-2xl flex flex-col justify-between gap-4">
+              {/* Compact Clickable Studio Pulse Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("bookings")}
+                  className="text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 hover:border-amber-400/45 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                >
                   <div className="flex justify-between items-center text-amber-400">
                     <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Pending Review</span>
-                    <Clock size={18} />
+                    <Clock size={16} />
                   </div>
-                  <span className="font-serif text-4xl md:text-5xl font-light text-amber-300">{pendingBookingsCount}</span>
-                  <span className="text-[11px] text-amber-200/60 font-sans">Action Needed — Awaiting artist review</span>
-                </div>
+                  <span className="font-serif text-3xl md:text-4xl font-light text-amber-300">{pendingBookingsCount}</span>
+                  <span className="text-[11px] text-amber-200/65 font-sans">Waiting for time &amp; confirmation</span>
+                </button>
 
-                {/* Card 2: Confirmed Sessions */}
-                <div className="bg-emerald-500/10 border border-emerald-500/20 p-6 md:p-8 rounded-2xl flex flex-col justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("bookings")}
+                  className="text-left bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 hover:border-emerald-400/45 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                >
                   <div className="flex justify-between items-center text-emerald-400">
                     <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Confirmed Sessions</span>
-                    <CalendarCheck size={18} />
+                    <CalendarCheck size={16} />
                   </div>
-                  <span className="font-serif text-4xl md:text-5xl font-light text-emerald-300">{confirmedBookingsCount}</span>
-                  <span className="text-[11px] text-emerald-200/60 font-sans">Locked in studio calendar</span>
-                </div>
+                  <span className="font-serif text-3xl md:text-4xl font-light text-emerald-300">{confirmedBookingsCount}</span>
+                  <span className="text-[11px] text-emerald-200/65 font-sans">Scheduled on studio calendar</span>
+                </button>
 
-                {/* Card 3: Completed Works */}
-                <div className="bg-white/5 border border-white/10 p-6 md:p-8 rounded-2xl flex flex-col justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("bookings")}
+                  className="text-left bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/25 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                >
                   <div className="flex justify-between items-center text-white/60">
                     <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Completed Works</span>
-                    <CheckCircle2 size={18} />
+                    <CheckCircle2 size={16} />
                   </div>
-                  <span className="font-serif text-4xl md:text-5xl font-light text-white/80">{completedBookingsCount}</span>
-                  <span className="text-[11px] text-white/40 font-sans">Finished client sessions</span>
-                </div>
+                  <span className="font-serif text-3xl md:text-4xl font-light text-white/90">{completedBookingsCount}</span>
+                  <span className="text-[11px] text-white/45 font-sans">Finished client sessions</span>
+                </button>
 
-                {/* Card 4: Total Bookings */}
-                <div className="bg-white/5 border border-white/10 p-6 md:p-8 rounded-2xl flex flex-col justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("analytics")}
+                  className="text-left bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/25 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                >
                   <div className="flex justify-between items-center text-white/60">
-                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Total In Engine</span>
-                    <Inbox size={18} />
+                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Total Bookings</span>
+                    <Inbox size={16} />
                   </div>
-                  <span className="font-serif text-4xl md:text-5xl font-light text-white/80">{bookings.length}</span>
-                  <span className="text-[11px] text-white/40 font-sans">Lifetime booking requests</span>
-                </div>
+                  <span className="font-serif text-3xl md:text-4xl font-light text-white/90">{bookings.length}</span>
+                  <span className="text-[11px] text-white/45 font-sans">All-time studio requests</span>
+                </button>
               </div>
 
-              {/* Quick Actions */}
-              <div className="bg-white/[0.02] border border-white/10 p-8 rounded-2xl flex flex-col gap-6">
-                <h3 className="font-serif text-2xl">Quick Actions</h3>
-                <div className="flex flex-wrap gap-4">
-                  <button
-                    onClick={() => setIsManualBookingOpen(true)}
-                    className="bg-emerald-500 hover:bg-emerald-400 text-black px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase font-bold transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/20"
-                  >
-                    <Plus size={16} strokeWidth={2.5} /> New Manual Entry (Walk-in / Phone)
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("analytics")}
-                    className="bg-[#C5A059] text-black px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-[#b08e4d] transition-colors flex items-center gap-2 cursor-pointer shadow-lg shadow-[#C5A059]/20"
-                  >
-                    <Trophy size={16} /> Artist Leaderboard & Analytics
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("bookings")}
-                    className="bg-white text-black px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-zinc-200 transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <CalendarCheck size={16} /> Open Bookings Engine ({pendingBookingsCount} Pending Review)
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("portfolio")}
-                    className="bg-white/10 text-white px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase hover:bg-white/20 transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <ImageIcon size={16} /> Open Media &amp; Gallery
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("artists")}
-                    className="bg-white/10 text-white px-6 py-4 rounded-xl font-sans text-xs tracking-widest uppercase hover:bg-white/20 transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <Users size={16} /> Manage Resident Masters
-                  </button>
-                </div>
-              </div>
+              {/* Hub & Spoke Section Cards */}
+              <AdminCardHubGrid
+                sections={adminSections}
+                onSelect={(sectionId) => navigateToTab(sectionId)}
+              />
             </motion.div>
           )}
 

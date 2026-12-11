@@ -6,9 +6,19 @@ test.describe('Art Heals — Media & Gallery (Portfolio + Site Visuals) CRUD E2E
   test('Upload new artwork via modal, verify in gallery/homepage, inspect Site Visuals, and cleanly delete', async ({ page }) => {
     const admin = getAdminCredentials();
     const clickSidebarTab = async (name) => {
-      await page.locator('aside').hover();
-      const tabBtn = page.locator(`aside button[title*="${name}"], aside button:has-text("${name}")`).first();
-      await tabBtn.click();
+      const hubCard = page.locator(`button[data-testid^="hub-card-"]:has-text("${name}")`).first();
+      if (await hubCard.isVisible()) {
+        await hubCard.click();
+        return;
+      }
+      const switcherBtn = page.locator('[data-testid="section-switcher-btn"]');
+      if (await switcherBtn.isVisible()) {
+        await switcherBtn.click();
+        await page.locator(`[data-testid^="switcher-item-"]:has-text("${name}")`).first().click();
+        return;
+      }
+      await page.locator('[data-testid="back-to-hub-btn"]').click();
+      await page.locator(`button[data-testid^="hub-card-"]:has-text("${name}")`).first().click();
     };
 
     // 1. Navigate to Admin and Login
