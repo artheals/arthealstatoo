@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import {
@@ -92,7 +92,30 @@ interface BookingsEngineProps {
   onExpandImage: (url: string) => void;
 }
 
-const BOOKINGS_PER_PAGE = 10;
+const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+
+type PaginationToken = number | "ellipsis-left" | "ellipsis-right";
+
+function getPaginationTokens(current: number, total: number): PaginationToken[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const tokens: PaginationToken[] = [1];
+  const windowStart = Math.max(2, current - 1);
+  const windowEnd = Math.min(total - 1, current + 1);
+
+  if (windowStart > 2) {
+    tokens.push("ellipsis-left");
+  }
+  for (let p = windowStart; p <= windowEnd; p++) {
+    tokens.push(p);
+  }
+  if (windowEnd < total - 1) {
+    tokens.push("ellipsis-right");
+  }
+  tokens.push(total);
+  return tokens;
+}
 
 type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
 type DateScope = "upcoming" | "today" | "past" | "all";
@@ -150,7 +173,25 @@ export default function BookingsEngine({
   const [artistFilter, setArtistFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [scheduleDate, setScheduleDate] = useState<string>(todayStr);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
+  const goToPage = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (typeof window !== "undefined" && listTopRef.current) {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      listTopRef.current.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  };
+
+  const updatePageSize = (nextSize: number) => {
+    setPageSize(nextSize);
+    setCurrentPage(1);
+  };
 
   const defaultDateScopeForTab: DateScope = isHistoryStatusTab(statusFilter)
     ? "all"
@@ -406,12 +447,16 @@ export default function BookingsEngine({
     dateScope,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / BOOKINGS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedBookings = useMemo(() => {
-    const start = (safePage - 1) * BOOKINGS_PER_PAGE;
-    return filteredBookings.slice(start, start + BOOKINGS_PER_PAGE);
-  }, [filteredBookings, safePage]);
+    const start = (safePage - 1) * pageSize;
+    return filteredBookings.slice(start, start + pageSize);
+  }, [filteredBookings, safePage, pageSize]);
+  const paginationTokens = useMemo(
+    () => getPaginationTokens(safePage, totalPages),
+    [safePage, totalPages]
+  );
 
   const hasSecondaryFilters =
     walkInsOnly ||
@@ -1184,7 +1229,7 @@ export default function BookingsEngine({
           )}
 
           {/* Bookings Cards */}
-          <div className="flex flex-col gap-6">
+          <div ref={listTopRef} className="flex flex-col gap-6 scroll-mt-24">
             {paginatedBookings.map((b) => {
               const isArchived = b.isArchived === true;
               const isPending = (b.status === "pending" || !b.status) && !isArchived;
@@ -1755,55 +1800,101 @@ export default function BookingsEngine({
             )}
           </div>
 
-          {/* Numbered Pagination (Only visible when > 10 matching bookings) */}
-          {totalPages > 1 && (
+          {/* Footer Bar: Count, Per-Page Switcher & Compact Ellipsis Pagination */}
+          {filteredBookings.length > 0 && (
             <nav
               aria-label="Bookings pagination"
-              className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-white/10"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5 border-t border-white/10"
             >
-              <span className="text-xs font-mono text-white/45">
-                Showing {(safePage - 1) * BOOKINGS_PER_PAGE + 1}–
-                {Math.min(safePage * BOOKINGS_PER_PAGE, filteredBookings.length)} of{" "}
-                {filteredBookings.length} bookings
-              </span>
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                <span className="text-xs font-mono text-white/55">
+                  Showing{" "}
+                  <strong className="text-white/90">
+                    {(safePage - 1) * pageSize + 1}–
+                    {Math.min(safePage * pageSize, filteredBookings.length)}
+                  </strong>{" "}
+                  of <strong className="text-white/90">{filteredBookings.length}</strong>{" "}
+                  booking{filteredBookings.length === 1 ? "" : "s"}
+                </span>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                <div
+                  role="group"
+                  aria-label="Bookings per page"
+                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-black/50 border border-white/10"
                 >
-                  <ChevronLeft size={14} />
-                  <span>Prev</span>
-                </button>
-
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    type="button"
-                    aria-current={safePage === pageNum ? "page" : undefined}
-                    onClick={() => setCurrentPage(pageNum)}
-                    className={`min-h-[40px] min-w-[40px] px-3 rounded-xl text-xs font-mono font-semibold border transition-colors cursor-pointer ${
-                      safePage === pageNum
-                        ? "bg-white text-black border-white"
-                        : "bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <span>Next</span>
-                  <ChevronRight size={14} />
-                </button>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 px-2">
+                    Show
+                  </span>
+                  {PAGE_SIZE_OPTIONS.map((sizeOpt) => {
+                    const active = pageSize === sizeOpt;
+                    return (
+                      <button
+                        key={sizeOpt}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updatePageSize(sizeOpt)}
+                        className={`min-h-[34px] min-w-[36px] px-2.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                          active
+                            ? "bg-white text-black font-bold"
+                            : "text-white/60 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        {sizeOpt}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              {totalPages > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => goToPage(Math.max(1, safePage - 1))}
+                    className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <ChevronLeft size={14} />
+                    <span>Prev</span>
+                  </button>
+
+                  {paginationTokens.map((token) =>
+                    typeof token === "number" ? (
+                      <button
+                        key={token}
+                        type="button"
+                        aria-current={safePage === token ? "page" : undefined}
+                        onClick={() => goToPage(token)}
+                        className={`min-h-[40px] min-w-[40px] px-3 rounded-xl text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                          safePage === token
+                            ? "bg-white text-black border-white"
+                            : "bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        {token}
+                      </button>
+                    ) : (
+                      <span
+                        key={token}
+                        aria-hidden="true"
+                        className="min-h-[40px] min-w-[32px] flex items-center justify-center text-xs font-mono text-white/40 select-none"
+                      >
+                        &hellip;
+                      </span>
+                    )
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => goToPage(Math.min(totalPages, safePage + 1))}
+                    className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <span>Next</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
             </nav>
           )}
         </div>
