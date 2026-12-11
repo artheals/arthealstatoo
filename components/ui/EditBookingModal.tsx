@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   User,
   ShieldAlert,
+  Mail,
 } from "lucide-react";
 import type { Booking } from "@/types/supabase";
 import {
@@ -23,7 +24,7 @@ interface EditBookingModalProps {
   isOpen: boolean;
   booking: Booking | null;
   onClose: () => void;
-  onSuccess: (updatedBooking: Booking) => void;
+  onSuccess: (updatedBooking: Booking, rescheduleEmailSent?: boolean) => void;
   isArtist?: boolean;
   slotOptions?: string[];
   artists?: { id: string; name: string }[];
@@ -77,6 +78,7 @@ export default function EditBookingModal({
   const [size, setSize] = useState("");
   const [concept, setConcept] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
+  const [notifyOnReschedule, setNotifyOnReschedule] = useState(true);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,12 +127,26 @@ export default function EditBookingModal({
       setSize(booking.size || "");
       setConcept(booking.concept || "");
       setAdminNotes(booking.adminNotes || "");
+      setNotifyOnReschedule(true);
       setError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booking, isOpen]);
 
   const activeTimeSlot = isCustomSlot ? customSlot.trim() : requestedTimeSlot;
+  const scheduleChanged = Boolean(
+    booking &&
+      (requestedDate !== (booking.requestedDate || "") ||
+        activeTimeSlot !== (booking.requestedTimeSlot || "") ||
+        (!isArtist &&
+          preferredArtist !== (booking.preferredArtist || "Any Available Artist")))
+  );
+  const canSendRescheduleEmail = Boolean(
+    !isArtist &&
+      booking?.status === "confirmed" &&
+      clientEmail.trim() &&
+      scheduleChanged
+  );
   const conflict = useMemo(
     () =>
       detectSlotConflicts({
@@ -198,6 +214,7 @@ export default function EditBookingModal({
           size: size.trim() || null,
           concept: concept.trim() || null,
           adminNotes: adminNotes.trim(),
+          notifyClient: canSendRescheduleEmail && notifyOnReschedule,
         }),
       });
 
@@ -206,7 +223,7 @@ export default function EditBookingModal({
         throw new Error(data.error || "Failed to update booking details");
       }
 
-      onSuccess(data.booking);
+      onSuccess(data.booking, Boolean(data.notification?.deliveredLive));
       onClose();
     } catch (err: unknown) {
       const message =
@@ -528,6 +545,28 @@ export default function EditBookingModal({
                       </p>
                     </div>
                   </div>
+                )}
+
+                {/* Auto-Notify Client on Reschedule (Only appears when a Confirmed booking's schedule changed) */}
+                {canSendRescheduleEmail && (
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifyOnReschedule}
+                      onChange={(e) => setNotifyOnReschedule(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-emerald-500 rounded cursor-pointer shrink-0"
+                    />
+                    <div className="space-y-0.5 text-xs">
+                      <div className="text-emerald-200 font-semibold flex items-center gap-1.5">
+                        <Mail size={13} className="text-emerald-400" />
+                        <span>Email updated schedule to client</span>
+                      </div>
+                      <p className="text-emerald-200/70 text-[11px]">
+                        Automatically sends a &ldquo;Session Rescheduled&rdquo; email with an updated Google Calendar link to{" "}
+                        <span className="font-mono text-white/90">{clientEmail.trim()}</span>.
+                      </p>
+                    </div>
+                  </label>
                 )}
               </div>
 

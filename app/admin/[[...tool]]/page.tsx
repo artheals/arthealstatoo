@@ -1363,11 +1363,18 @@ export default function CustomAdminDashboard() {
     }));
   };
 
-  const handleBookingUpdated = (updatedBooking: Booking) => {
+  const handleBookingUpdated = (
+    updatedBooking: Booking,
+    rescheduleEmailSent?: boolean
+  ) => {
     setBookings((prev) =>
       prev.map((b) => (b._id === updatedBooking._id ? { ...b, ...updatedBooking } : b))
     );
-    showToast(`Booking details updated for ${updatedBooking.clientName}`);
+    showToast(
+      rescheduleEmailSent
+        ? `Booking updated — Rescheduled email sent to ${updatedBooking.clientName}!`
+        : `Booking details updated for ${updatedBooking.clientName}`
+    );
   };
 
   // Derived Booking Engine & Pipeline Metrics (Scoped by Role)

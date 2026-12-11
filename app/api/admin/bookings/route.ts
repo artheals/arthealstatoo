@@ -406,10 +406,59 @@ export async function POST(req: Request) {
         throw new Error(error?.message || "Failed to update booking");
       }
 
+      // Auto-send "Session Rescheduled" email if requested by Admin/Manager on a confirmed booking
+      let finalRow = updated;
+      let notifResult: Awaited<ReturnType<typeof dispatchNotification>> | null = null;
+      const shouldNotifyReschedule =
+        !isArtist &&
+        body.notifyClient === true &&
+        updated.status === "confirmed" &&
+        Boolean(updated.client_email && EMAIL_REGEX.test(updated.client_email));
+
+      if (shouldNotifyReschedule) {
+        try {
+          const settings = await getSiteSettings();
+          const studio = {
+            studioName: settings?.studioName,
+            phone: settings?.phone,
+            email: settings?.email,
+            address: settings?.address,
+            googleMapsUrl: settings?.googleMapsUrl,
+          };
+          notifResult = await dispatchNotification(
+            "rescheduled",
+            {
+              bookingRef: updated.booking_ref,
+              clientName: updated.client_name,
+              clientEmail: updated.client_email || undefined,
+              clientPhone: updated.client_phone || undefined,
+              requestedDate: updated.requested_date,
+              requestedTimeSlot: updated.requested_time_slot,
+              preferredArtist: updated.preferred_artist || undefined,
+              placement: updated.placement || undefined,
+              size: updated.size || undefined,
+              concept: updated.concept || undefined,
+            },
+            studio
+          );
+          const logPayload = buildNotificationLogPayload("rescheduled", notifResult);
+          const { data: withLog } = await supabaseAdmin
+            .from("bookings")
+            .update({ notification_log: logPayload })
+            .eq("id", id)
+            .select("*")
+            .single();
+          if (withLog) finalRow = withLog;
+        } catch (emailErr) {
+          console.error("Reschedule notification failed:", emailErr);
+        }
+      }
+
       return NextResponse.json({
         success: true,
         message: "Booking details updated successfully",
-        booking: mapBookingRow(updated),
+        booking: mapBookingRow(finalRow),
+        notification: notifResult,
       });
     }
 

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   AlertCircle,
   ShieldCheck,
+  Clock,
 } from "lucide-react";
 
 interface EmailAutomationStatus {
@@ -28,6 +29,11 @@ export default function EmailAutomationCard({ studioEmail }: EmailAutomationCard
   const [testRecipient, setTestRecipient] = useState(studioEmail || "");
   const [sendingTest, setSendingTest] = useState(false);
   const [testResult, setTestResult] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [runningReminders, setRunningReminders] = useState(false);
+  const [reminderResult, setReminderResult] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
@@ -152,7 +158,9 @@ export default function EmailAutomationCard({ studioEmail }: EmailAutomationCard
         {[
           "Online Booking → Client Request Receipt",
           "Online Booking → Studio Owner Alert Email",
-          "Approve & Confirm → Prep Guide + Google Calendar",
+          "Assign Time & Confirm → Prep Guide + Google Calendar",
+          "Reschedule (Edit Details) → Updated Time & Calendar",
+          "24h Before Session (9 AM NPT) → Tomorrow Reminder",
           "Decline / Cancel → Appointment Update + Rebook Link",
           "Mark Completed → Aftercare Protocol + Google Review",
         ].map((trigger) => (
@@ -167,6 +175,84 @@ export default function EmailAutomationCard({ studioEmail }: EmailAutomationCard
             <span>{trigger}</span>
           </div>
         ))}
+      </div>
+
+      {/* 24-Hour Reminder Cron Manual Trigger */}
+      <div className="pt-4 border-t border-white/10 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <span className="font-sans text-[10px] tracking-widest uppercase text-white/55 flex items-center gap-1.5">
+              <Clock size={12} className="text-emerald-400" />
+              <span>Daily 24-Hour Session Reminders</span>
+            </span>
+            <span className="text-xs text-white/45">
+              Runs automatically every morning at 9:00 AM Nepal Time for tomorrow&apos;s confirmed clients (duplicate-safe).
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={runningReminders || !status?.configured}
+            onClick={async () => {
+              setRunningReminders(true);
+              setReminderResult(null);
+              try {
+                const res = await fetch("/api/cron/booking-reminders", {
+                  method: "POST",
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                  setReminderResult({
+                    type: "error",
+                    message: data.error || "Could not run reminder job.",
+                  });
+                } else if (data.eligible === 0) {
+                  setReminderResult({
+                    type: "success",
+                    message: `No confirmed sessions with email scheduled for tomorrow (${data.targetDate}).`,
+                  });
+                } else {
+                  setReminderResult({
+                    type: "success",
+                    message: `Checked ${data.targetDate}: ${data.sent} sent, ${data.skipped} already reminded${data.failed ? `, ${data.failed} failed` : ""}.`,
+                  });
+                }
+              } catch {
+                setReminderResult({
+                  type: "error",
+                  message: "Network error triggering reminder job.",
+                });
+              } finally {
+                setRunningReminders(false);
+              }
+            }}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed text-white border border-white/15 text-xs font-sans uppercase tracking-wider font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+          >
+            {runningReminders ? (
+              <RefreshCw size={13} className="animate-spin" />
+            ) : (
+              <Clock size={13} />
+            )}
+            <span>{runningReminders ? "Checking..." : "Send Tomorrow's Reminders"}</span>
+          </button>
+        </div>
+
+        {reminderResult && (
+          <div
+            role="status"
+            className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 ${
+              reminderResult.type === "success"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-rose-500/10 border-rose-500/30 text-rose-300"
+            }`}
+          >
+            {reminderResult.type === "success" ? (
+              <CheckCircle2 size={15} className="shrink-0" />
+            ) : (
+              <AlertCircle size={15} className="shrink-0" />
+            )}
+            <span>{reminderResult.message}</span>
+          </div>
+        )}
       </div>
 
       {/* Live Test Email Box */}

@@ -15,7 +15,13 @@ import {
   STUDIO_TIMEZONE,
 } from "@/lib/slots";
 
-export type BookingEmailEvent = "received" | "confirmed" | "cancelled" | "completed";
+export type BookingEmailEvent =
+  | "received"
+  | "confirmed"
+  | "rescheduled"
+  | "reminder"
+  | "cancelled"
+  | "completed";
 
 export interface BookingNotificationData {
   bookingRef?: string;
@@ -434,6 +440,220 @@ export function generateBookingConfirmedEmail(
 }
 
 /**
+ * 2b. Client Email: Session Rescheduled (Updated Date, Time, or Artist)
+ */
+export function generateBookingRescheduledEmail(
+  data: BookingNotificationData,
+  studioInput: StudioInfo = DEFAULT_STUDIO
+) {
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Updated";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
+  const timeDisplay = formatEmailTimeWindow(data.requestedTimeSlot);
+
+  const subject = `Session Rescheduled: ${shortDate} — ${studio.name}`;
+  const preheader = `Your updated appointment is set for ${shortDate} (${data.requestedTimeSlot}). Tap to save the new time.`;
+
+  const calendarData = buildBookingCalendarData({
+    bookingRef: ref,
+    date: data.requestedDate,
+    slotLabel: data.requestedTimeSlot,
+    artist: artistDisplay,
+    studioName: studio.name,
+    address: studio.address,
+    placement: data.placement,
+  });
+
+  const rows: Array<{ label: string; value: string; highlight?: string }> = [
+    { label: "New Session Date", value: fullDate, highlight: "#34d399" },
+    { label: "New Time Window", value: timeDisplay, highlight: "#34d399" },
+    { label: "Artist", value: artistDisplay },
+    { label: "Placement", value: data.placement?.trim() || "Consult in studio" },
+    { label: "Studio Location", value: studio.address },
+  ];
+
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
+    </p>
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Your tattoo appointment at ${escapeHtml(studio.name)} has been updated to the new schedule below. Please update your calendar using the button below.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:24px;">
+      ${renderSummaryRows(rows)}
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${escapeHtml(calendarData.googleCalendarUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">
+            Update Google Calendar
+          </a>
+          <a href="${escapeHtml(studio.googleMapsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;padding:12px 22px;border-radius:999px;border:1px solid #3f3f46;margin:5px;">
+            Get Directions
+          </a>
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#38bdf8",
+    heading: "Your Session Has Been Rescheduled",
+    badgeText: `Updated Schedule • Ref ${ref}`,
+    badgeBg: "#0c2d48",
+    badgeBorder: "#0284c7",
+    badgeColor: "#bae6fd",
+    bodyHtml,
+    footerNote:
+      "Need any further adjustments? Reply directly to this email and our studio will gladly assist.",
+    studio,
+  });
+
+  const text = [
+    `${studio.name} — Session Rescheduled`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `Your tattoo appointment at ${studio.name} has been updated to the new schedule below:`,
+    "",
+    `New Session Date: ${fullDate}`,
+    `New Time Window: ${timeDisplay}`,
+    `Artist: ${artistDisplay}`,
+    `Location: ${studio.address}`,
+    "",
+    `Update Google Calendar: ${calendarData.googleCalendarUrl}`,
+    `Google Maps Directions: ${studio.googleMapsUrl}`,
+    "",
+    "Need any further adjustments? Reply directly to this email.",
+    `${studio.name} — ${studio.address}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+/**
+ * 2c. Client Email: 24-Hour Tomorrow Reminder
+ */
+export function generateBookingReminderEmail(
+  data: BookingNotificationData,
+  studioInput: StudioInfo = DEFAULT_STUDIO
+) {
+  const studio = resolveStudio(studioInput);
+  const ref = data.bookingRef || "Reminder";
+  const fullDate = formatFriendlyDate(data.requestedDate);
+  const shortDate = formatShortDate(data.requestedDate);
+  const artistDisplay = formatArtistForTable(data.preferredArtist);
+  const timeDisplay = formatEmailTimeWindow(data.requestedTimeSlot);
+
+  const subject = `Reminder: Your Tattoo Session Is Tomorrow (${shortDate}) — ${studio.name}`;
+  const preheader = `See you tomorrow (${data.requestedTimeSlot}) with ${artistDisplay}. Prep checklist & directions inside.`;
+
+  const calendarData = buildBookingCalendarData({
+    bookingRef: ref,
+    date: data.requestedDate,
+    slotLabel: data.requestedTimeSlot,
+    artist: artistDisplay,
+    studioName: studio.name,
+    address: studio.address,
+    placement: data.placement,
+  });
+
+  const rows: Array<{ label: string; value: string; highlight?: string }> = [
+    { label: "Session Date", value: fullDate, highlight: "#e5c47b" },
+    { label: "Time Window", value: timeDisplay, highlight: "#34d399" },
+    { label: "Artist", value: artistDisplay },
+    { label: "Placement", value: data.placement?.trim() || "Consult in studio" },
+    { label: "Studio Location", value: studio.address },
+  ];
+
+  const bodyHtml = `
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      Hello ${escapeHtml(data.clientName)},
+    </p>
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
+      A quick reminder that your tattoo session at ${escapeHtml(studio.name)} is tomorrow. Our team is ready and looking forward to welcoming you.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:22px;">
+      ${renderSummaryRows(rows)}
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #3f3f46;border-radius:12px;margin-bottom:26px;">
+      <tr>
+        <td style="padding:20px 22px;">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.18em;color:#e5c47b;font-weight:700;margin-bottom:12px;">
+            Quick Prep Checklist
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#d4d4d8;">
+            <li><strong>Get a good night&apos;s rest</strong> and eat a full meal 1–2 hours before your session.</li>
+            <li><strong>Stay well hydrated</strong> and avoid alcohol or blood thinners tonight and tomorrow.</li>
+            <li><strong>Arrive 10–15 minutes early</strong> in loose, comfortable clothing for easy placement access.</li>
+          </ul>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td align="center">
+          <a href="${escapeHtml(studio.googleMapsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#ffffff;color:#09090b;text-decoration:none;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:13px 22px;border-radius:999px;margin:5px;">
+            Get Directions
+          </a>
+          <a href="${escapeHtml(calendarData.googleCalendarUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#18181b;color:#ffffff;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;padding:12px 22px;border-radius:999px;border:1px solid #3f3f46;margin:5px;">
+            Add to Calendar
+          </a>
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const html = renderEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: studio.name,
+    eyebrowColor: "#c5a059",
+    heading: "See You Tomorrow",
+    badgeText: `Tomorrow • Ref ${ref}`,
+    badgeBg: "#2e2412",
+    badgeBorder: "#c5a059",
+    badgeColor: "#f3d999",
+    bodyHtml,
+    footerNote:
+      "Running late or need to reach the studio? Reply directly to this email and our team will be right with you.",
+    studio,
+  });
+
+  const text = [
+    `${studio.name} — Session Reminder (Tomorrow)`,
+    `Reference: ${ref}`,
+    "",
+    `Hello ${data.clientName},`,
+    "",
+    `A quick reminder that your tattoo session at ${studio.name} is tomorrow.`,
+    "",
+    `Session Date: ${fullDate}`,
+    `Time Window: ${timeDisplay}`,
+    `Artist: ${artistDisplay}`,
+    `Location: ${studio.address}`,
+    "",
+    "Quick Prep Checklist:",
+    "- Rest well tonight and eat a full meal 1–2 hours before your session.",
+    "- Stay well hydrated and avoid alcohol or blood thinners.",
+    "- Arrive 10–15 minutes early in loose, comfortable clothing.",
+    "",
+    `Google Maps Directions: ${studio.googleMapsUrl}`,
+    `Add to Calendar: ${calendarData.googleCalendarUrl}`,
+    "",
+    `${studio.name} — ${studio.address}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+/**
  * 3. Client Email: Appointment Update (Declined / Cancelled)
  */
 export function generateBookingCancelledEmail(
@@ -648,6 +868,39 @@ We look forward to welcoming you.
 ${studio.name}`;
   }
 
+  if (event === "rescheduled") {
+    return `*${studio.name.toUpperCase()}* — Session Rescheduled
+Reference: ${data.bookingRef || "Updated"}
+
+Hello ${data.clientName},
+Your tattoo session has been updated to a new schedule:
+
+*New Date:* ${fullDate}
+*New Time:* ${formatEmailTimeWindow(data.requestedTimeSlot)}
+*Artist:* ${artistDisplay}
+*Location:* ${studio.address}
+*Directions:* ${studio.googleMapsUrl}
+
+Reply here if you need any further adjustments.
+${studio.name}`;
+  }
+
+  if (event === "reminder") {
+    return `*${studio.name.toUpperCase()}* — Tomorrow's Session Reminder
+Reference: ${data.bookingRef || "Confirmed"}
+
+Hello ${data.clientName},
+Looking forward to welcoming you tomorrow!
+
+*Date:* ${fullDate}
+*Time:* ${formatEmailTimeWindow(data.requestedTimeSlot)}
+*Artist:* ${artistDisplay}
+*Directions:* ${studio.googleMapsUrl}
+
+Quick reminder: rest well, eat beforehand, stay hydrated, and arrive 10–15 minutes early.
+${studio.name}`;
+  }
+
   if (event === "completed") {
     return `*${studio.name.toUpperCase()}* — Thank You & Aftercare
 Reference: ${data.bookingRef || "Art Heals"}
@@ -753,6 +1006,16 @@ export async function dispatchNotification(
 
   if (event === "confirmed") {
     const res = generateBookingConfirmedEmail(data, studio);
+    emailSubject = res.subject;
+    emailHtml = res.html;
+    emailText = res.text;
+  } else if (event === "rescheduled") {
+    const res = generateBookingRescheduledEmail(data, studio);
+    emailSubject = res.subject;
+    emailHtml = res.html;
+    emailText = res.text;
+  } else if (event === "reminder") {
+    const res = generateBookingReminderEmail(data, studio);
     emailSubject = res.subject;
     emailHtml = res.html;
     emailText = res.text;
