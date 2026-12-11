@@ -1,12 +1,15 @@
 "use client";
 
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, Clock, ExternalLink, MapPin, MessageCircle, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Clock, ExternalLink, MapPin, MessageCircle } from "lucide-react";
 import { useState, useEffect } from "react";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
 import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
+import SelectedWorksCarousel, {
+  type SelectedWorkCarouselItem,
+} from "@/components/home/SelectedWorksCarousel";
 import HealingStoriesCarousel from "@/components/home/HealingStoriesCarousel";
 import MastersCarousel from "@/components/home/MastersCarousel";
 import {
@@ -21,23 +24,13 @@ import {
   type HealingProject,
 } from "@/lib/supabase/queries";
 
-interface SelectedWorkItem {
-  id: string | number;
-  src: string;
-  title: string;
-  category: string;
-  artist?: string;
-  description?: string;
-  aspect: string;
-}
-
-const STATIC_SELECTED_WORKS: SelectedWorkItem[] = [
-  { id: "s1", src: "/images/selected-works/heart.png", title: "Black & Grey Realism", category: "Realism", aspect: "aspect-[3/4]" },
-  { id: "s2", src: "/images/selected-works/hannya.png", title: "Neo-Traditional Mask", category: "Neo-Traditional", aspect: "aspect-square" },
-  { id: "s3", src: "/images/selected-works/hummingbird.png", title: "Fine Line Micro-Realism", category: "Fine Line", aspect: "aspect-[4/5]" },
-  { id: "s4", src: "/images/selected-works/eye.png", title: "Surrealist Vision", category: "Surrealism", aspect: "aspect-[4/5]" },
-  { id: "s5", src: "/images/selected-works/dragon.png", title: "Japanese Dragon", category: "Neo-Traditional", aspect: "aspect-[3/4]" },
-  { id: "s6", src: "/images/selected-works/flora.png", title: "Botanical Fine Line", category: "Fine Line", aspect: "aspect-square" },
+const STATIC_SELECTED_WORKS: SelectedWorkCarouselItem[] = [
+  { id: "s1", src: "/images/selected-works/heart.png", title: "Black & Grey Realism", category: "Realism" },
+  { id: "s2", src: "/images/selected-works/hannya.png", title: "Neo-Traditional Mask", category: "Neo-Traditional" },
+  { id: "s3", src: "/images/selected-works/hummingbird.png", title: "Fine Line Micro-Realism", category: "Fine Line" },
+  { id: "s4", src: "/images/selected-works/eye.png", title: "Surrealist Vision", category: "Surrealism" },
+  { id: "s5", src: "/images/selected-works/dragon.png", title: "Japanese Dragon", category: "Neo-Traditional" },
+  { id: "s6", src: "/images/selected-works/flora.png", title: "Botanical Fine Line", category: "Fine Line" },
 ];
 
 const STATIC_MASTERS = [
@@ -49,19 +42,8 @@ const STATIC_MASTERS = [
 export default function Home() {
   const shouldReduceMotion = useReducedMotion();
 
-  // Lightbox State: White Cube Gallery Approach
-  const [selectedImage, setSelectedImage] = useState<null | {
-    id: string | number;
-    src: string;
-    title: string;
-    category?: string;
-    artist?: string;
-    description?: string;
-  }>(null);
-
-  const [allFeaturedWorks, setAllFeaturedWorks] = useState<SelectedWorkItem[]>(STATIC_SELECTED_WORKS);
+  const [allFeaturedWorks, setAllFeaturedWorks] = useState<SelectedWorkCarouselItem[]>(STATIC_SELECTED_WORKS);
   const [categoriesList, setCategoriesList] = useState<string[]>([]);
-  const [activeCategoryFilter, setActiveCategoryFilter] = useState("All");
   const [masters, setMasters] = useState(STATIC_MASTERS);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [healingStories, setHealingStories] = useState<HealingProject[]>([]);
@@ -103,7 +85,6 @@ export default function Home() {
             : (await getAllArtwork()).slice(0, 6);
 
         if (sourceList && sourceList.length > 0) {
-          const aspects = ["aspect-[3/4]", "aspect-square", "aspect-[4/5]", "aspect-[4/5]", "aspect-[3/4]", "aspect-square"];
           setAllFeaturedWorks(
             sourceList.map((item, idx) => ({
               id: item._id,
@@ -112,7 +93,6 @@ export default function Home() {
               category: item.categoryRef?.title || item.style || "Custom Style",
               artist: item.artist?.name,
               description: item.description,
-              aspect: aspects[idx % aspects.length],
             }))
           );
         }
@@ -148,56 +128,6 @@ export default function Home() {
       })
       .catch(() => {});
   }, []);
-
-  // Smart Filter Categories: only show tabs that match >= 1 displayed piece (zero dead tabs)
-  const rawTabs =
-    categoriesList.length > 0
-      ? categoriesList
-      : ["All", "Realism", "Neo-Traditional", "Fine Line", "Surrealism"];
-
-  const filterTabs = rawTabs.filter((tab) => {
-    if (tab === "All") return true;
-    const filterLower = tab.toLowerCase();
-    return allFeaturedWorks.some((item) => {
-      const catLower = (item.category || "").toLowerCase();
-      const titleLower = (item.title || "").toLowerCase();
-      return catLower.includes(filterLower) || titleLower.includes(filterLower);
-    });
-  });
-
-  const effectiveCategoryFilter = filterTabs.includes(activeCategoryFilter)
-    ? activeCategoryFilter
-    : "All";
-
-  const displayedWorks = allFeaturedWorks.filter((item) => {
-    if (effectiveCategoryFilter === "All") return true;
-    const catLower = (item.category || "").toLowerCase();
-    const titleLower = (item.title || "").toLowerCase();
-    const filterLower = effectiveCategoryFilter.toLowerCase();
-    return catLower.includes(filterLower) || titleLower.includes(filterLower);
-  });
-
-  // Body Scroll Lock & Escape Key during Lightbox
-  useEffect(() => {
-    if (!selectedImage) return;
-
-    const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
-    document.body.style.overflow = "hidden";
-    document.body.style.paddingRight = `${scrollBarWidth}px`;
-    document.documentElement.style.overflow = "hidden";
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedImage(null);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = "unset";
-      document.body.style.paddingRight = "0px";
-      document.documentElement.style.overflow = "unset";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [selectedImage]);
 
   const studioAddress = siteSettings?.address || "Thamel, Kathmandu, Nepal";
   const studioHours = siteSettings?.hours || "10:00 – 20:00 Daily";
@@ -338,128 +268,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 3. SELECTED WORKS: IMMEDIATE PROOF OF CRAFT (MASONRY + ZERO-DEAD-TAB STYLE FILTERS) */}
-      <section id="selected-works" className="bg-zinc-950 py-24 md:py-32 px-6 border-b border-white/5 scroll-mt-12">
-        <div className="max-w-7xl mx-auto flex flex-col items-center">
-          <div className="text-center mb-10 flex flex-col items-center gap-3">
-            <span className="text-zinc-400 text-[10px] sm:text-xs font-semibold tracking-[0.4em] uppercase block">
-              Our Work
-            </span>
-            <h2 className="text-4xl md:text-5xl lg:text-6xl font-serif text-white leading-tight">
-              Selected <span className="italic">Works.</span>
-            </h2>
-            <p className="text-zinc-400 font-sans text-sm md:text-base max-w-lg mt-1 font-light">
-              Curated pieces from our Kathmandu atelier. Filter by style or tap any work for a closer look.
-            </p>
-          </div>
-
-          {/* Interactive Style Filter Pills */}
-          <div
-            role="group"
-            aria-label="Filter featured works by tattoo style"
-            className="flex flex-wrap items-center justify-center gap-2.5 mb-14 max-w-3xl"
-          >
-            {filterTabs.map((cat) => {
-              const isActive =
-                activeCategoryFilter === cat || (cat === "All" && effectiveCategoryFilter === "All");
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => setActiveCategoryFilter(cat)}
-                  className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 min-h-[40px] rounded-full transition-colors duration-200 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
-                    isActive
-                      ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.18)]"
-                      : "bg-white/5 text-white/65 border-white/10 hover:text-white hover:border-white/30"
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* CSS Masonry Grid */}
-          <motion.div
-            layout
-            initial={shouldReduceMotion ? false : "hidden"}
-            whileInView="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: {
-                opacity: 1,
-                transition: { staggerChildren: 0.06 },
-              },
-            }}
-            viewport={{ once: true, margin: "-80px" }}
-            className="w-full columns-1 sm:columns-2 lg:columns-3 gap-6 space-y-6"
-          >
-            <AnimatePresence mode="popLayout">
-              {displayedWorks.map((item) => (
-                <motion.button
-                  type="button"
-                  layout
-                  key={item.id}
-                  initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96 }}
-                  transition={{ duration: 0.3 }}
-                  onClick={() => setSelectedImage(item)}
-                  aria-label={`Inspect ${item.title} (${item.category}) in full size`}
-                  className={`w-full text-left block break-inside-avoid relative overflow-hidden group cursor-pointer ${item.aspect} bg-zinc-900 border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70`}
-                >
-                  <Image
-                    src={item.src}
-                    alt={item.title}
-                    fill
-                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
-                  />
-
-                  {/* Caption Overlay (subtle bottom bar on mobile touch, rich hover reveal on desktop) */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-250 ease-out flex flex-col justify-end p-6 md:p-8 z-10">
-                    <div className="flex items-center flex-wrap gap-2 mb-2">
-                      <span className="text-emerald-300 text-[9px] font-sans tracking-[0.28em] uppercase font-bold bg-emerald-950/75 border border-emerald-500/30 px-2.5 py-1 rounded-full">
-                        {item.category}
-                      </span>
-                      {item.artist && (
-                        <span className="text-white/70 text-[10px] font-sans tracking-wider">
-                          by {item.artist}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-white text-xl md:text-2xl font-serif tracking-wide italic leading-snug">
-                      {item.title}
-                    </h3>
-                    <span className="text-white/65 text-[9px] font-mono tracking-widest uppercase mt-2.5 inline-flex items-center gap-2">
-                      <span>View Full Size</span>
-                      <ArrowRight size={11} />
-                    </span>
-                  </div>
-                </motion.button>
-              ))}
-            </AnimatePresence>
-          </motion.div>
-
-          {displayedWorks.length === 0 && (
-            <div className="text-center py-20 text-white/45 font-sans text-xs uppercase tracking-widest border border-dashed border-white/10 rounded-2xl w-full max-w-md my-8">
-              No featured works found in &ldquo;{activeCategoryFilter}&rdquo; category.
-            </div>
-          )}
-
-          {/* Tier 2 Secondary CTA */}
-          <div className="mt-16">
-            <Link
-              href="/gallery"
-              className="group inline-flex items-center gap-4 border border-white/25 px-10 py-4 min-h-[48px] text-white text-[10px] tracking-[0.3em] uppercase hover:bg-white hover:text-black transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
-            >
-              <span>Enter the Full Gallery Archive</span>
-              <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform duration-200" />
-            </Link>
-          </div>
-        </div>
-      </section>
+      {/* 3. SELECTED WORKS: RESPONSIVE GALLERY CAROUSEL + STYLE FILTERS + LIGHTBOX */}
+      <SelectedWorksCarousel
+        works={allFeaturedWorks}
+        categories={categoriesList}
+      />
 
       {/* 4. MEET THE MASTERS: RESPONSIVE ARTIST CAROUSEL */}
       <MastersCarousel masters={masters} />
@@ -649,105 +462,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-
-      {/* LIGHTBOX MODAL: THE WHITE CUBE GALLERY WITH TITLE, TAG, ARTIST & INQUIRE CTA */}
-      <AnimatePresence>
-        {selectedImage && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedImage.title}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-black/95 backdrop-blur-3xl px-6 py-6 md:py-10"
-            onClick={() => setSelectedImage(null)}
-          >
-            {/* Top Bar */}
-            <div
-              className="w-full max-w-6xl flex justify-between items-center z-[110]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="font-sans text-[9px] tracking-[0.4em] uppercase text-white/60">
-                  Art Heals Portfolio
-                </span>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Close exhibition view"
-                className="text-white/70 hover:text-white transition-colors cursor-pointer p-2.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full hover:bg-white/10 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                onClick={() => setSelectedImage(null)}
-              >
-                <X size={22} strokeWidth={1.5} />
-              </button>
-            </div>
-
-            {/* High-Resolution Image Container */}
-            <motion.div
-              initial={shouldReduceMotion ? false : { scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={shouldReduceMotion ? undefined : { scale: 0.95, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-              className="relative w-full max-w-5xl flex-1 flex items-center justify-center my-4 cursor-default"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Image
-                src={selectedImage.src}
-                alt={selectedImage.title}
-                width={1200}
-                height={1600}
-                className="max-w-full max-h-[65vh] w-auto h-auto object-contain shadow-[0_0_60px_rgba(0,0,0,0.9)] border border-white/10"
-                priority
-              />
-            </motion.div>
-
-            {/* Bottom Exhibition Bar */}
-            <motion.div
-              initial={shouldReduceMotion ? false : { y: 16, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.08, duration: 0.25 }}
-              className="w-full max-w-6xl bg-zinc-950/90 border border-white/15 p-5 md:p-8 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 z-[110] backdrop-blur-xl shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center flex-wrap gap-2.5">
-                  <span className="text-emerald-300 font-sans text-[9px] tracking-[0.3em] uppercase font-bold bg-emerald-950/70 border border-emerald-500/30 px-3 py-1 rounded-full">
-                    {selectedImage.category || "Custom Atelier Piece"}
-                  </span>
-                  {selectedImage.artist && (
-                    <span className="text-zinc-400 font-sans text-xs">
-                      Artist: <span className="text-white">{selectedImage.artist}</span>
-                    </span>
-                  )}
-                </div>
-                <h3 className="font-serif text-2xl md:text-3xl text-white font-normal">
-                  {selectedImage.title}
-                </h3>
-                {selectedImage.description && (
-                  <p className="font-sans text-xs md:text-sm text-zinc-400 font-light leading-relaxed max-w-2xl mt-0.5">
-                    {selectedImage.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4 w-full md:w-auto">
-                <Link
-                  href="/inquire"
-                  onClick={() => setSelectedImage(null)}
-                  className="w-full md:w-auto bg-white text-black px-8 py-4 min-h-[48px] rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-zinc-200 transition-colors flex items-center justify-center gap-3 shadow-lg cursor-pointer"
-                >
-                  <span>Inquire About This Style</span>
-                  <ArrowRight size={14} />
-                </Link>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

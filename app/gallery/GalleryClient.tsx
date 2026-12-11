@@ -1,12 +1,24 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
+import { useState, useMemo, useRef } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useEffect, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
-import { ArrowRight, X, User } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  User,
+  X,
+} from "lucide-react";
 import { imageUrl, type Artwork, type Category } from "@/lib/supabase/queries";
+import ArtworkLightbox, {
+  type LightboxArtworkItem,
+} from "@/components/ui/ArtworkLightbox";
+
+const GALLERY_PAGE_SIZE = 12;
 
 const STATIC_FILTER_OPTIONS = [
   "All",
@@ -43,7 +55,11 @@ function artworkMatchesCategory(a: Artwork, categoryTitle: string): boolean {
   if (a.style) {
     const mapped = STYLE_LABELS[a.style]?.toLowerCase() || "";
     const styleLower = a.style.toLowerCase();
-    return mapped === target || styleLower === target || styleLower.includes(target);
+    return (
+      mapped === target ||
+      styleLower === target ||
+      styleLower.includes(target)
+    );
   }
 
   return false;
@@ -53,15 +69,42 @@ function normalizeArtistName(name: string): string {
   return name.replace(/^Master\s+/i, "").trim().toLowerCase();
 }
 
+function buildPaginationItems(
+  currentPage: number,
+  totalPages: number
+): Array<number | "ellipsis-left" | "ellipsis-right"> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+  const items: Array<number | "ellipsis-left" | "ellipsis-right"> = [1];
+  const windowStart = Math.max(2, currentPage - 1);
+  const windowEnd = Math.min(totalPages - 1, currentPage + 1);
+  if (windowStart > 2) items.push("ellipsis-left");
+  for (let p = windowStart; p <= windowEnd; p += 1) items.push(p);
+  if (windowEnd < totalPages - 1) items.push("ellipsis-right");
+  items.push(totalPages);
+  return items;
+}
+
 export default function GalleryClient({
   artworks,
   categories,
   staticImages,
 }: GalleryClientProps) {
+  const shouldReduceMotion = useReducedMotion();
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const archiveGridRef = useRef<HTMLElement | null>(null);
+
   const initialArtistParam = searchParams.get("artist") || "";
+  const rawPageParam = searchParams.get("page") || "1";
+  const parsedUrlPage = Number.parseInt(rawPageParam, 10);
+  const urlPage =
+    Number.isFinite(parsedUrlPage) && parsedUrlPage >= 1 ? parsedUrlPage : 1;
 
   const [activeFilter, setActiveFilter] = useState("All");
+  const [searchQuery, setSearchQuery] = useState("");
   const [artistSelection, setArtistSelection] = useState<{
     param: string;
     value: string;
@@ -69,21 +112,49 @@ export default function GalleryClient({
     param: initialArtistParam,
     value: initialArtistParam || "All",
   });
+  const [pageState, setPageState] = useState<{ urlParam: string; value: number }>({
+    urlParam: rawPageParam,
+    value: urlPage,
+  });
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
   const activeArtist =
     artistSelection.param === initialArtistParam
       ? artistSelection.value
       : initialArtistParam || "All";
+
+  const requestedPage =
+    pageState.urlParam === rawPageParam ? pageState.value : urlPage;
+
+  const updateUrlPage = (nextPage: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextPage <= 1) params.delete("page");
+    else params.set("page", String(nextPage));
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const resetToFirstPage = () => {
+    if (requestedPage !== 1) {
+      setPageState({ urlParam: rawPageParam, value: 1 });
+      updateUrlPage(1);
+    }
+  };
+
   const setActiveArtist = (value: string) => {
     setArtistSelection({ param: initialArtistParam, value });
+    resetToFirstPage();
   };
-  const [selectedImage, setSelectedImage] = useState<null | {
-    id: string;
-    src: string;
-    title: string;
-    category?: string;
-    artist?: string;
-    description?: string;
-  }>(null);
+
+  const handleStyleFilterChange = (categoryTitle: string) => {
+    setActiveFilter(categoryTitle);
+    resetToFirstPage();
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    resetToFirstPage();
+  };
 
   // Distinct artists present in published artworks
   const artistOptions = useMemo(() => {
@@ -111,48 +182,87 @@ export default function GalleryClient({
     return nonEmpty.length > 1 ? nonEmpty : rawOptions;
   }, [categories, artworks]);
 
-  const effectiveStyleFilter = filterOptions.includes(activeFilter) ? activeFilter : "All";
+  const effectiveStyleFilter = filterOptions.includes(activeFilter)
+    ? activeFilter
+    : "All";
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filtered = useMemo(() => {
     return artworks.filter((a) => {
       if (!artworkMatchesCategory(a, effectiveStyleFilter)) return false;
+
       if (activeArtist !== "All") {
         const targetNorm = normalizeArtistName(activeArtist);
         const itemNorm = normalizeArtistName(a.artist?.name || "");
-        if (!itemNorm || (itemNorm !== targetNorm && !itemNorm.includes(targetNorm))) {
+        if (
+          !itemNorm ||
+          (itemNorm !== targetNorm && !itemNorm.includes(targetNorm))
+        ) {
           return false;
         }
       }
+
+      if (normalizedQuery) {
+        const displayCat =
+          a.categoryRef?.title ??
+          (a.style ? (STYLE_LABELS[a.style] ?? a.style) : "");
+        const haystack = `${a.title} ${displayCat} ${a.artist?.name || ""} ${
+          a.description || ""
+        }`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+
       return true;
     });
-  }, [artworks, effectiveStyleFilter, activeArtist]);
+  }, [artworks, effectiveStyleFilter, activeArtist, normalizedQuery]);
 
-  // Body Scroll Lock & Escape Key during Lightbox
-  useEffect(() => {
-    if (!selectedImage) return;
-    const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
-    document.body.style.overflow = "hidden";
-    document.body.style.paddingRight = `${scrollBarWidth}px`;
-    document.documentElement.style.overflow = "hidden";
+  // Map all matching works for seamless Prev/Next browsing in Lightbox
+  const lightboxItems: LightboxArtworkItem[] = useMemo(
+    () =>
+      filtered.map((item) => ({
+        id: item._id,
+        src: staticImages[item._id]
+          ? staticImages[item._id]
+          : imageUrl(item.image_url || item.image, 900),
+        title: item.title,
+        category:
+          item.categoryRef?.title ??
+          (item.style ? (STYLE_LABELS[item.style] ?? item.style) : "Custom Work"),
+        artist: item.artist?.name,
+        description: item.description,
+      })),
+    [filtered, staticImages]
+  );
 
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedImage(null);
-    };
-    window.addEventListener("keydown", handleKey);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / GALLERY_PAGE_SIZE));
+  const currentPage = Math.max(1, Math.min(totalPages, requestedPage));
+  const startIndex = (currentPage - 1) * GALLERY_PAGE_SIZE;
+  const endIndex = Math.min(filtered.length, startIndex + GALLERY_PAGE_SIZE);
+  const visibleItems = lightboxItems.slice(startIndex, endIndex);
+  const paginationItems = buildPaginationItems(currentPage, totalPages);
 
-    return () => {
-      document.body.style.overflow = "unset";
-      document.body.style.paddingRight = "0px";
-      document.documentElement.style.overflow = "unset";
-      window.removeEventListener("keydown", handleKey);
-    };
-  }, [selectedImage]);
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === currentPage) return;
+    setPageState({ urlParam: rawPageParam, value: clamped });
+    updateUrlPage(clamped);
+    archiveGridRef.current?.scrollIntoView({
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
+  const hasActiveFilters =
+    effectiveStyleFilter !== "All" ||
+    activeArtist !== "All" ||
+    normalizedQuery.length > 0;
 
   return (
     <div className="flex flex-col gap-10 pt-28 md:pt-36 pb-24">
-      {/* Editorial Gallery Header (Matches /artists, /studio, /aftercare) */}
+      {/* Editorial Gallery Header (Matches /artists & /healing-projects) */}
       <section className="max-w-screen-xl mx-auto px-6 text-center flex flex-col gap-5">
-        <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-white/40">
+        <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-white/45">
           Portfolio Archive
         </span>
         <h1 className="text-5xl md:text-7xl font-serif text-white leading-tight">
@@ -160,24 +270,25 @@ export default function GalleryClient({
           <span className="sr-only">Art Heals Tattoo Gallery &amp; Portfolio</span>
         </h1>
         <p className="text-white/55 font-sans text-base md:text-lg font-light leading-relaxed max-w-2xl mx-auto">
-          Bespoke pieces crafted at Art Heals Kathmandu. Browse by style or resident artist and tap any work for a closer look.
+          Bespoke pieces crafted at Art Heals Kathmandu. Browse by style, artist, or search and tap any tattoo for full resolution.
         </p>
       </section>
 
-      {/* Interactive Sticky Sub-Header Filter Bar */}
-      <div className="sticky top-24 z-30 bg-black/85 backdrop-blur-xl border-y border-white/10 py-4 px-6">
-        <div className="max-w-screen-2xl mx-auto flex flex-col gap-3">
-          {/* Style Filter Row */}
-          <div className="flex items-center justify-start md:justify-center gap-2.5 md:gap-3 overflow-x-auto no-scrollbar py-0.5">
+      {/* Sticky Filter & Search Bar */}
+      <div className="sticky top-20 md:top-24 z-30 bg-black/90 backdrop-blur-xl border-y border-white/10 py-4 px-6">
+        <div className="max-w-7xl mx-auto flex flex-col gap-3.5">
+          {/* Row 1: Style Filter Pills */}
+          <div className="flex items-center justify-start md:justify-center gap-2.5 overflow-x-auto no-scrollbar py-0.5">
             {filterOptions.map((categoryTitle) => (
               <button
                 key={categoryTitle}
                 type="button"
-                onClick={() => setActiveFilter(categoryTitle)}
-                className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 rounded-full transition-all duration-300 whitespace-nowrap cursor-pointer border ${
+                aria-pressed={effectiveStyleFilter === categoryTitle}
+                onClick={() => handleStyleFilterChange(categoryTitle)}
+                className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 min-h-[40px] rounded-full transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                   effectiveStyleFilter === categoryTitle
                     ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.2)]"
-                    : "bg-white/5 text-white/50 border-white/10 hover:text-white hover:border-white/30"
+                    : "bg-white/5 text-white/60 border-white/10 hover:text-white hover:border-white/30"
                 }`}
               >
                 {categoryTitle}
@@ -185,259 +296,279 @@ export default function GalleryClient({
             ))}
           </div>
 
-          {/* Secondary Artist Filter Row (shown whenever artist attribution exists or ?artist= is active) */}
-          {(artistOptions.length > 0 || activeArtist !== "All") && (
-            <div className="flex items-center justify-start md:justify-center gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-white/5">
-              <span className="font-mono text-[9px] uppercase tracking-widest text-white/35 flex items-center gap-1 shrink-0 mr-1">
-                <User size={11} /> Artist:
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveArtist("All")}
-                className={`font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full transition-colors whitespace-nowrap cursor-pointer border ${
-                  activeArtist === "All"
-                    ? "bg-[#C5A059]/20 text-[#C5A059] border-[#C5A059]/40 font-semibold"
-                    : "bg-transparent text-white/45 border-white/10 hover:text-white"
-                }`}
-              >
-                All Artists
-              </button>
-              {artistOptions.map((artistName) => {
-                const isActive =
-                  activeArtist !== "All" &&
-                  normalizeArtistName(activeArtist) === normalizeArtistName(artistName);
-                return (
-                  <button
-                    key={artistName}
-                    type="button"
-                    onClick={() => setActiveArtist(artistName)}
-                    className={`font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full transition-colors whitespace-nowrap cursor-pointer border ${
-                      isActive
-                        ? "bg-[#C5A059]/20 text-[#C5A059] border-[#C5A059]/40 font-semibold"
-                        : "bg-transparent text-white/45 border-white/10 hover:text-white"
-                    }`}
-                  >
-                    {artistName}
-                  </button>
-                );
-              })}
-              {activeArtist !== "All" &&
-                !artistOptions.some(
-                  (n) => normalizeArtistName(n) === normalizeArtistName(activeArtist)
-                ) && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveArtist("All")}
-                    className="font-sans text-[10px] tracking-widest uppercase px-3 py-1 rounded-full bg-[#C5A059]/20 text-[#C5A059] border border-[#C5A059]/40 font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <span>{activeArtist}</span>
-                    <X size={10} />
-                  </button>
-                )}
+          {/* Row 2: Search Input + Artist Filter Pills */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2.5 border-t border-white/10">
+            {/* Search Input */}
+            <div className="relative w-full md:w-72 shrink-0">
+              <Search
+                size={14}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
+              />
+              <input
+                type="text"
+                aria-label="Search tattoos"
+                placeholder="Search piece, style, or artist..."
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                className="w-full min-h-[40px] bg-white/[0.04] border border-white/15 focus:border-white/45 rounded-full pl-10 pr-9 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => handleSearchChange("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/50 hover:text-white p-1 cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
-          )}
+
+            {/* Artist Filter Chips */}
+            {(artistOptions.length > 0 || activeArtist !== "All") && (
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <span className="font-mono text-[9px] uppercase tracking-widest text-white/40 flex items-center gap-1 shrink-0 mr-1">
+                  <User size={11} /> Artist:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveArtist("All")}
+                  className={`font-sans text-[10px] tracking-widest uppercase px-3.5 py-1.5 min-h-[34px] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    activeArtist === "All"
+                      ? "bg-[#C5A059]/20 text-[#E5C98B] border-[#C5A059]/45 font-semibold"
+                      : "bg-transparent text-white/50 border-white/10 hover:text-white"
+                  }`}
+                >
+                  All Artists
+                </button>
+                {artistOptions.map((artistName) => {
+                  const isActive =
+                    activeArtist !== "All" &&
+                    normalizeArtistName(activeArtist) ===
+                      normalizeArtistName(artistName);
+                  return (
+                    <button
+                      key={artistName}
+                      type="button"
+                      onClick={() => setActiveArtist(artistName)}
+                      className={`font-sans text-[10px] tracking-widest uppercase px-3.5 py-1.5 min-h-[34px] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                        isActive
+                          ? "bg-[#C5A059]/20 text-[#E5C98B] border-[#C5A059]/45 font-semibold"
+                          : "bg-transparent text-white/50 border-white/10 hover:text-white"
+                      }`}
+                    >
+                      {artistName}
+                    </button>
+                  );
+                })}
+                {activeArtist !== "All" &&
+                  !artistOptions.some(
+                    (n) =>
+                      normalizeArtistName(n) === normalizeArtistName(activeArtist)
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveArtist("All")}
+                      className="font-sans text-[10px] tracking-widest uppercase px-3.5 py-1.5 min-h-[34px] rounded-full bg-[#C5A059]/20 text-[#E5C98B] border border-[#C5A059]/45 font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <span>{activeArtist}</span>
+                      <X size={11} />
+                    </button>
+                  )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Grid Archive */}
-      <motion.section
-        layout
-        initial="hidden"
-        animate="visible"
-        variants={{
-          hidden: { opacity: 0 },
-          visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
-        }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 w-full"
+      {/* Main Paginated Archive Container */}
+      <section
+        ref={archiveGridRef}
+        className="max-w-7xl mx-auto w-full px-6 flex flex-col gap-8 scroll-mt-44"
       >
-        <AnimatePresence mode="popLayout">
-          {filtered.map((item) => {
-            const imgSrc = staticImages[item._id]
-              ? staticImages[item._id]
-              : imageUrl(item.image_url || item.image, 900);
+        {/* Count + Reset Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-white/50">
+          <span>
+            {filtered.length === 0
+              ? "0 pieces found"
+              : `Showing ${startIndex + 1}–${endIndex} of ${filtered.length} ${
+                  filtered.length === 1 ? "piece" : "pieces"
+                }`}
+          </span>
 
-            const displayCategory =
-              item.categoryRef?.title ??
-              (item.style ? (STYLE_LABELS[item.style] ?? item.style) : "Custom Work");
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFilter("All");
+                setSearchQuery("");
+                setArtistSelection({ param: initialArtistParam, value: "All" });
+                resetToFirstPage();
+              }}
+              className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
+            >
+              Reset all filters
+            </button>
+          )}
+        </div>
 
-            return (
-              <motion.div
-                layout
-                key={item._id}
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.4 }}
-                onClick={() =>
-                  setSelectedImage({
-                    id: item._id,
-                    src: imgSrc,
-                    title: item.title,
-                    category: displayCategory,
-                    artist: item.artist?.name,
-                    description: item.description,
-                  })
-                }
-                className="group relative aspect-[3/4] overflow-hidden border-b md:border-r border-white/5 cursor-pointer bg-zinc-950"
+        {/* Clean Responsive Portfolio Grid (12 per page — Always-Readable Captions) */}
+        {visibleItems.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {visibleItems.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLightboxIndex(startIndex + idx)}
+                aria-label={`Inspect ${item.title} (${item.category}) in full size`}
+                className="group text-left flex flex-col bg-zinc-950 border border-white/10 hover:border-white/25 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
-                <Image
-                  src={imgSrc}
-                  alt={item.title}
-                  fill
-                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
-                  className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
-                />
+                {/* Unobstructed Full-Color Artwork Frame */}
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900">
+                  <Image
+                    src={item.src}
+                    alt={item.title}
+                    fill
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
+                    className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+                    loading="lazy"
+                  />
+                </div>
 
-                {/* Clean Bottom Scrim Caption (no blur over artwork) */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-250 ease-out p-6 md:p-8 flex flex-col justify-end gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-emerald-400 text-[9px] font-sans tracking-[0.3em] uppercase font-bold bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
-                      {displayCategory}
+                {/* Clean Always-Visible Caption Footer */}
+                <div className="p-4 sm:p-5 flex flex-col gap-2.5 flex-1 justify-between border-t border-white/10">
+                  <div className="space-y-1.5">
+                    <span className="inline-block text-emerald-300 text-[9px] font-sans tracking-[0.26em] uppercase font-bold">
+                      {item.category}
+                    </span>
+                    <h2 className="font-serif text-xl text-white italic leading-snug line-clamp-1">
+                      {item.title}
+                    </h2>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <span className="truncate">
+                      {item.artist ?? "Art Heals Atelier"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-white/60 group-hover:text-white transition-colors shrink-0">
+                      <span>View</span>
+                      <ArrowRight
+                        size={11}
+                        className="group-hover:translate-x-0.5 transition-transform"
+                      />
                     </span>
                   </div>
-                  <h4 className="font-serif text-2xl text-white italic tracking-tight">
-                    {item.title}
-                  </h4>
-                  <span className="font-sans text-[10px] tracking-widest uppercase text-white/50">
-                    {item.artist?.name ?? "Art Heals Atelier"}
-                  </span>
                 </div>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
-      </motion.section>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-24 px-6 text-white/45 font-sans text-xs tracking-widest uppercase border border-dashed border-white/10 rounded-2xl max-w-md mx-auto my-4 flex flex-col items-center gap-4">
+            <span>
+              No works found
+              {normalizedQuery ? ` matching "${searchQuery.trim()}"` : ""}
+              {activeArtist !== "All" ? ` by ${activeArtist}` : ""}
+              {effectiveStyleFilter !== "All"
+                ? ` in "${effectiveStyleFilter}"`
+                : ""}
+              .
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFilter("All");
+                setSearchQuery("");
+                setArtistSelection({ param: initialArtistParam, value: "All" });
+                resetToFirstPage();
+              }}
+              className="text-[#C5A059] hover:text-white underline underline-offset-4 cursor-pointer"
+            >
+              Show All Works
+            </button>
+          </div>
+        )}
 
-      {filtered.length === 0 && (
-        <div className="text-center py-24 px-6 text-white/40 font-sans text-xs tracking-widest uppercase border border-dashed border-white/10 rounded-2xl max-w-md mx-auto my-8 flex flex-col items-center gap-4">
-          <span>
-            No works found for{" "}
-            {activeArtist !== "All" ? `${activeArtist}` : ""}
-            {activeArtist !== "All" && effectiveStyleFilter !== "All" ? " in " : ""}
-            {effectiveStyleFilter !== "All" ? `"${effectiveStyleFilter}"` : ""}.
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveFilter("All");
-              setActiveArtist("All");
-            }}
-            className="text-[#C5A059] hover:text-white underline cursor-pointer"
+        {/* URL-Synced Ellipsis Pagination (Matches /artists & /healing-projects) */}
+        {totalPages > 1 && (
+          <nav
+            aria-label="Gallery pages"
+            className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-8 border-t border-white/10"
           >
-            Show All Works
-          </button>
-        </div>
-      )}
+            <span className="text-xs font-mono text-white/45 tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
 
-      {/* End of Feed */}
-      <div className="text-center py-24 flex flex-col items-center gap-6 border-t border-white/5">
-        <span className="font-sans text-[10px] tracking-[0.5em] uppercase text-white/30">
-          That&apos;s Our Work
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => handlePageChange(currentPage - 1)}
+                className="min-h-[44px] px-4 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/80 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ChevronLeft size={15} />
+                <span>Prev</span>
+              </button>
+
+              {paginationItems.map((token) =>
+                typeof token === "number" ? (
+                  <button
+                    key={token}
+                    type="button"
+                    aria-current={currentPage === token ? "page" : undefined}
+                    onClick={() => handlePageChange(token)}
+                    className={`min-h-[44px] min-w-[44px] px-3 rounded-xl text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      currentPage === token
+                        ? "bg-white text-black border-white"
+                        : "bg-white/5 text-white/70 border-white/10 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    {token}
+                  </button>
+                ) : (
+                  <span
+                    key={token}
+                    aria-hidden="true"
+                    className="min-h-[44px] min-w-[32px] flex items-center justify-center text-xs font-mono text-white/35 select-none"
+                  >
+                    &hellip;
+                  </span>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => handlePageChange(currentPage + 1)}
+                className="min-h-[44px] px-4 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/80 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Next</span>
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </nav>
+        )}
+      </section>
+
+      {/* End of Feed CTA */}
+      <div className="text-center py-20 flex flex-col items-center gap-6 border-t border-white/5">
+        <span className="font-sans text-[10px] tracking-[0.5em] uppercase text-white/35">
+          Ready For Your Custom Piece?
         </span>
         <Link
           href="/inquire"
-          className="bg-white text-black px-12 py-5 rounded-full font-sans text-[10px] tracking-[0.4em] uppercase font-bold hover:scale-105 transition-transform cursor-pointer shadow-lg"
+          className="bg-white text-black px-12 py-4 min-h-[48px] inline-flex items-center gap-3 rounded-full font-sans text-[10px] tracking-[0.4em] uppercase font-bold hover:bg-zinc-200 transition-colors cursor-pointer shadow-lg"
         >
-          Book a Session
+          <span>Book a Session</span>
+          <ArrowRight size={14} />
         </Link>
       </div>
 
-      {/* Lightbox Modal */}
-      <AnimatePresence>
-        {selectedImage && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-black/95 backdrop-blur-3xl px-6 py-6 md:py-10"
-            onClick={() => setSelectedImage(null)}
-          >
-            {/* Top Bar */}
-            <div
-              className="w-full max-w-6xl flex justify-between items-center z-[110]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="font-sans text-[9px] tracking-[0.4em] uppercase text-white/50">
-                  Art Heals Portfolio
-                </span>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Close exhibition view"
-                className="text-white/60 hover:text-white transition-colors cursor-pointer p-2 rounded-full hover:bg-white/10 border border-white/10"
-                onClick={() => setSelectedImage(null)}
-                title="Close exhibition view"
-              >
-                <X size={24} strokeWidth={1.5} />
-              </button>
-            </div>
-
-            {/* High-Resolution Raw Image Container */}
-            <motion.div
-              initial={{ scale: 0.94, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 300, damping: 30 }}
-              className="relative w-full max-w-5xl flex-1 flex items-center justify-center my-4 cursor-default"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Image
-                src={selectedImage.src}
-                alt={selectedImage.title}
-                width={1200}
-                height={1600}
-                className="max-w-full max-h-[65vh] w-auto h-auto object-contain shadow-[0_0_60px_rgba(0,0,0,0.9)] border border-white/10"
-                priority
-              />
-            </motion.div>
-
-            {/* Bottom Exhibition Bar */}
-            <motion.div
-              initial={{ y: 20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.15 }}
-              className="w-full max-w-6xl bg-zinc-950/90 border border-white/15 p-5 md:p-8 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 z-[110] backdrop-blur-xl shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-400 font-sans text-[9px] tracking-[0.3em] uppercase font-bold bg-emerald-950/60 border border-emerald-500/30 px-3 py-1 rounded-full">
-                    {selectedImage.category || "Custom Atelier Piece"}
-                  </span>
-                  {selectedImage.artist && (
-                    <span className="text-white/40 font-sans text-[9px] tracking-[0.2em] uppercase">
-                      &bull; {selectedImage.artist}
-                    </span>
-                  )}
-                </div>
-                <h3 className="font-serif text-2xl md:text-3xl text-white font-normal">
-                  {selectedImage.title}
-                </h3>
-                {selectedImage.description && (
-                  <p className="font-sans text-xs md:text-sm text-zinc-400 font-light leading-relaxed max-w-2xl mt-0.5">
-                    {selectedImage.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4 w-full md:w-auto">
-                <Link
-                  href="/inquire"
-                  onClick={() => setSelectedImage(null)}
-                  className="w-full md:w-auto bg-white text-black px-8 py-4 rounded-xl font-sans text-xs tracking-widest uppercase font-bold hover:bg-zinc-200 transition-all flex items-center justify-center gap-3 shadow-lg hover:scale-[1.02] cursor-pointer"
-                >
-                  <span>Inquire About This Style</span>
-                  <ArrowRight size={14} />
-                </Link>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Upgraded Fullscreen Lightbox with Prev/Next, Keyboard & Swipe */}
+      <ArtworkLightbox
+        items={lightboxItems}
+        activeIndex={lightboxIndex}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }
