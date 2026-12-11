@@ -27,13 +27,14 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
   const [desktopIndex, setDesktopIndex] = useState(0);
 
   const mobileTrackRef = useRef<HTMLDivElement | null>(null);
-  const desktopTrackRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const hasMultipleMobile = masters.length > 1;
   const isDesktopCarousel = masters.length > 4;
+  const maxDesktopStart = Math.max(0, masters.length - 4);
 
   const safeMobileIdx = mobileIndex < masters.length ? mobileIndex : 0;
-  const safeDesktopIdx = desktopIndex < masters.length ? desktopIndex : 0;
+  const safeDesktopIdx = Math.max(0, Math.min(maxDesktopStart, desktopIndex));
 
   const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -43,13 +44,13 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
   ) => {
     const track = ref.current;
     if (!track) return;
-    const child = track.children[index] as HTMLElement | undefined;
-    if (child) {
-      track.scrollTo({
-        left: child.offsetLeft - track.offsetLeft,
-        behavior: shouldReduceMotion ? "auto" : "smooth",
-      });
-    }
+    const firstChild = track.children[0] as HTMLElement | undefined;
+    if (!firstChild) return;
+    const span = firstChild.offsetWidth + 16;
+    track.scrollTo({
+      left: index * span,
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+    });
   };
 
   const handleMobileScroll = () => {
@@ -63,22 +64,31 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
     if (next !== safeMobileIdx) setMobileIndex(next);
   };
 
-  const handleDesktopScroll = () => {
-    const track = desktopTrackRef.current;
-    if (!track || !isDesktopCarousel) return;
-    const firstChild = track.children[0] as HTMLElement | undefined;
-    if (!firstChild) return;
-    const span = firstChild.offsetWidth + 24; // card width + gap-6
-    if (span <= 0) return;
-    const next = Math.max(0, Math.min(masters.length - 1, Math.round(track.scrollLeft / span)));
-    if (next !== safeDesktopIdx) setDesktopIndex(next);
+  const handleDesktopStep = (dir: -1 | 1) => {
+    setDesktopIndex((prev) => {
+      const clampedPrev = Math.max(0, Math.min(maxDesktopStart, prev));
+      return Math.max(0, Math.min(maxDesktopStart, clampedPrev + dir));
+    });
   };
 
-  const handleDesktopStep = (dir: -1 | 1) => {
-    const maxStart = Math.max(0, masters.length - 4);
-    const next = Math.max(0, Math.min(maxStart, safeDesktopIdx + dir));
-    setDesktopIndex(next);
-    scrollTrackTo(desktopTrackRef, next);
+  const handleDesktopTouchStart = (e: React.TouchEvent) => {
+    if (!isDesktopCarousel) return;
+    const t = e.touches[0];
+    if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleDesktopTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !isDesktopCarousel) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) handleDesktopStep(1);
+      else handleDesktopStep(-1);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -96,9 +106,9 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
     masters.length === 4
       ? "md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-7"
       : masters.length === 2
-      ? "md:grid-cols-2 max-w-4xl mx-auto gap-10"
+      ? "md:grid-cols-2 max-w-4xl mx-auto gap-10 w-full"
       : masters.length === 1
-      ? "md:grid-cols-1 max-w-sm mx-auto"
+      ? "md:grid-cols-1 max-w-sm mx-auto w-full"
       : "md:grid-cols-3 gap-8";
 
   const renderCard = (master: HomeMasterItem) => (
@@ -168,8 +178,6 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
       </div>
     </Link>
   );
-
-  const maxDesktopStart = Math.max(0, masters.length - 4);
 
   return (
     <section
@@ -244,7 +252,7 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
             onScroll={handleMobileScroll}
             className={
               hasMultipleMobile
-                ? "flex gap-4 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-6 px-6 pb-1"
+                ? "flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-pl-6 no-scrollbar -mx-6 px-6 pb-1"
                 : "flex flex-col"
             }
           >
@@ -292,21 +300,28 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
           )}
         </div>
 
-        {/* TABLET & DESKTOP VIEW (>= md): Balanced Single Row (1-4) OR Smooth Carousel (5+) */}
+        {/* TABLET & DESKTOP VIEW (>= md): Balanced Single Row (1-4) OR Zero-Drift GPU Carousel (5+) */}
         {isDesktopCarousel ? (
           <div
-            ref={desktopTrackRef}
-            onScroll={handleDesktopScroll}
-            className="hidden md:flex gap-6 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2"
+            className="hidden md:block overflow-hidden pb-2"
+            onTouchStart={handleDesktopTouchStart}
+            onTouchEnd={handleDesktopTouchEnd}
           >
-            {masters.map((master) => (
-              <div
-                key={master.id}
-                className="md:w-[calc(33.333%-16px)] lg:w-[calc(25%-18px)] shrink-0 snap-start"
-              >
-                {renderCard(master)}
-              </div>
-            ))}
+            <div
+              style={{ "--slide-idx": safeDesktopIdx } as React.CSSProperties}
+              className={`flex gap-6 ${
+                shouldReduceMotion ? "" : "transition-transform duration-300 ease-out"
+              } md:[transform:translate3d(calc(var(--slide-idx)*-1*((100%+24px)/3)),0,0)] lg:[transform:translate3d(calc(var(--slide-idx)*-1*((100%+24px)/4)),0,0)]`}
+            >
+              {masters.map((master) => (
+                <div
+                  key={master.id}
+                  className="md:w-[calc((100%-48px)/3)] lg:w-[calc((100%-72px)/4)] shrink-0"
+                >
+                  {renderCard(master)}
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
           <motion.div

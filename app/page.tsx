@@ -42,7 +42,8 @@ const STATIC_MASTERS = [
 export default function Home() {
   const shouldReduceMotion = useReducedMotion();
 
-  const [allFeaturedWorks, setAllFeaturedWorks] = useState<SelectedWorkCarouselItem[]>(STATIC_SELECTED_WORKS);
+  const [allFeaturedWorks, setAllFeaturedWorks] = useState<SelectedWorkCarouselItem[]>([]);
+  const [isLoadingWorks, setIsLoadingWorks] = useState(true);
   const [categoriesList, setCategoriesList] = useState<string[]>([]);
   const [masters, setMasters] = useState(STATIC_MASTERS);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
@@ -95,9 +96,16 @@ export default function Home() {
               description: item.description,
             }))
           );
+        } else {
+          setAllFeaturedWorks(STATIC_SELECTED_WORKS);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setAllFeaturedWorks(STATIC_SELECTED_WORKS);
+      })
+      .finally(() => {
+        setIsLoadingWorks(false);
+      });
 
     // 4. Fetch dynamic Resident Artists from Supabase
     getAllArtists()
@@ -272,6 +280,7 @@ export default function Home() {
       <SelectedWorksCarousel
         works={allFeaturedWorks}
         categories={categoriesList}
+        isLoading={isLoadingWorks}
       />
 
       {/* 4. MEET THE MASTERS: RESPONSIVE ARTIST CAROUSEL */}

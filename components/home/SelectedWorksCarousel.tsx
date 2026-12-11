@@ -16,17 +16,21 @@ export interface SelectedWorkCarouselItem extends LightboxArtworkItem {
 interface SelectedWorksCarouselProps {
   works: SelectedWorkCarouselItem[];
   categories: string[];
+  isLoading?: boolean;
 }
 
 export default function SelectedWorksCarousel({
   works,
   categories,
+  isLoading = false,
 }: SelectedWorksCarouselProps) {
   const shouldReduceMotion = useReducedMotion();
-  const trackRef = useRef<HTMLDivElement | null>(null);
+  const mobileTrackRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const [activeCategoryFilter, setActiveCategoryFilter] = useState("All");
-  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [desktopIndex, setDesktopIndex] = useState(0);
+  const [mobileIndex, setMobileIndex] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   // Zero-dead-tab filter bar: only display categories matching >= 1 piece
@@ -60,52 +64,75 @@ export default function SelectedWorksCarousel({
   const hasMultiple = displayedWorks.length > 1;
   const isDesktopCarousel = displayedWorks.length > 4;
   const maxDesktopStart = Math.max(0, displayedWorks.length - 4);
-  const safeSlideIndex =
-    activeSlideIndex < displayedWorks.length ? activeSlideIndex : 0;
+  const safeDesktopIndex = Math.max(0, Math.min(maxDesktopStart, desktopIndex));
+  const safeMobileIndex =
+    mobileIndex < displayedWorks.length ? mobileIndex : 0;
 
   const pad = (n: number) => String(n).padStart(2, "0");
 
-  const scrollTrackTo = (index: number) => {
-    const track = trackRef.current;
-    if (!track) return;
-    const child = track.children[index] as HTMLElement | undefined;
-    if (child) {
-      track.scrollTo({
-        left: child.offsetLeft - track.offsetLeft,
-        behavior: shouldReduceMotion ? "auto" : "smooth",
-      });
-    }
-  };
-
   const handleCategoryChange = (cat: string) => {
     setActiveCategoryFilter(cat);
-    setActiveSlideIndex(0);
-    if (trackRef.current) {
-      trackRef.current.scrollTo({ left: 0, behavior: "auto" });
+    setDesktopIndex(0);
+    setMobileIndex(0);
+    if (mobileTrackRef.current) {
+      mobileTrackRef.current.scrollTo({ left: 0, behavior: "auto" });
     }
   };
 
-  const handleTrackScroll = () => {
-    const track = trackRef.current;
-    if (!track || displayedWorks.length <= 1) return;
+  const scrollMobileTo = (index: number) => {
+    const track = mobileTrackRef.current;
+    if (!track) return;
     const firstChild = track.children[0] as HTMLElement | undefined;
     if (!firstChild) return;
-    const style = window.getComputedStyle(track);
-    const gap = Number.parseFloat(style.columnGap || style.gap || "16") || 16;
-    const span = firstChild.offsetWidth + gap;
+    const span = firstChild.offsetWidth + 16; // card width + gap-4
+    track.scrollTo({
+      left: index * span,
+      behavior: shouldReduceMotion ? "auto" : "smooth",
+    });
+  };
+
+  const handleMobileScroll = () => {
+    const track = mobileTrackRef.current;
+    if (!track || displayedWorks.length <= 1) return;
+    // Ignore horizontal scroll events on desktop viewports where overflow-x is hidden
+    if (typeof window !== "undefined" && window.innerWidth >= 768) return;
+    const firstChild = track.children[0] as HTMLElement | undefined;
+    if (!firstChild) return;
+    const span = firstChild.offsetWidth + 16;
     if (span <= 0) return;
     const next = Math.max(
       0,
       Math.min(displayedWorks.length - 1, Math.round(track.scrollLeft / span))
     );
-    if (next !== safeSlideIndex) setActiveSlideIndex(next);
+    if (next !== safeMobileIndex) setMobileIndex(next);
   };
 
   const handleDesktopStep = (dir: -1 | 1) => {
     if (!isDesktopCarousel) return;
-    const next = Math.max(0, Math.min(maxDesktopStart, safeSlideIndex + dir));
-    setActiveSlideIndex(next);
-    scrollTrackTo(next);
+    setDesktopIndex((prev) => {
+      const clampedPrev = Math.max(0, Math.min(maxDesktopStart, prev));
+      return Math.max(0, Math.min(maxDesktopStart, clampedPrev + dir));
+    });
+  };
+
+  const handleDesktopTouchStart = (e: React.TouchEvent) => {
+    if (!isDesktopCarousel || typeof window === "undefined" || window.innerWidth < 768) return;
+    const t = e.touches[0];
+    if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleDesktopTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !isDesktopCarousel) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) handleDesktopStep(1);
+      else handleDesktopStep(-1);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -118,28 +145,6 @@ export default function SelectedWorksCarousel({
       handleDesktopStep(1);
     }
   };
-
-  // Single unified DOM container: swipe carousel on mobile, static balanced grid (1-4) OR carousel (5+) on desktop
-  const staticDesktopGridClass =
-    displayedWorks.length === 4
-      ? "md:grid md:grid-cols-2 lg:grid-cols-4 md:gap-6 lg:gap-7 md:overflow-visible md:mx-0 md:px-0"
-      : displayedWorks.length === 3
-      ? "md:grid md:grid-cols-3 md:gap-7 md:overflow-visible md:mx-0 md:px-0"
-      : displayedWorks.length === 2
-      ? "md:grid md:grid-cols-2 md:gap-8 md:max-w-4xl md:mx-auto md:overflow-visible md:px-0"
-      : "md:grid md:grid-cols-1 md:max-w-sm md:mx-auto md:overflow-visible md:px-0";
-
-  const trackClassName = isDesktopCarousel
-    ? "flex gap-4 md:gap-6 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-6 px-6 md:mx-0 md:px-0 pb-2"
-    : hasMultiple
-    ? `flex gap-4 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-6 px-6 pb-2 ${staticDesktopGridClass}`
-    : `flex flex-col ${staticDesktopGridClass}`;
-
-  const cardWidthClass = isDesktopCarousel
-    ? "w-[78%] sm:w-[46%] md:w-[calc(33.333%-16px)] lg:w-[calc(25%-18px)] shrink-0 snap-start"
-    : hasMultiple
-    ? "w-[78%] sm:w-[54%] md:w-auto shrink-0 md:shrink snap-start"
-    : "w-full";
 
   return (
     <section
@@ -165,17 +170,17 @@ export default function SelectedWorksCarousel({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-            {isDesktopCarousel && (
+            {isDesktopCarousel && !isLoading && (
               <div className="hidden md:flex items-center gap-3 mr-1">
                 <span className="font-mono text-xs tracking-widest text-zinc-400 tabular-nums">
-                  <span className="text-white">{pad(safeSlideIndex + 1)}</span>
+                  <span className="text-white">{pad(safeDesktopIndex + 1)}</span>
                   <span className="text-white/25 mx-1.5">/</span>
                   <span>{pad(displayedWorks.length)}</span>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={safeSlideIndex <= 0}
+                    disabled={safeDesktopIndex <= 0}
                     onClick={() => handleDesktopStep(-1)}
                     aria-label="Previous featured works"
                     className="w-11 h-11 rounded-full border border-white/20 bg-white/[0.03] hover:bg-white hover:text-black hover:border-white disabled:opacity-30 disabled:pointer-events-none text-white inline-flex items-center justify-center transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
@@ -184,7 +189,7 @@ export default function SelectedWorksCarousel({
                   </button>
                   <button
                     type="button"
-                    disabled={safeSlideIndex >= maxDesktopStart}
+                    disabled={safeDesktopIndex >= maxDesktopStart}
                     onClick={() => handleDesktopStep(1)}
                     aria-label="Next featured works"
                     className="w-11 h-11 rounded-full border border-white/20 bg-white/[0.03] hover:bg-white hover:text-black hover:border-white disabled:opacity-30 disabled:pointer-events-none text-white inline-flex items-center justify-center transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
@@ -209,7 +214,7 @@ export default function SelectedWorksCarousel({
         </div>
 
         {/* Style Filter Pills */}
-        {filterTabs.length > 1 && (
+        {!isLoading && filterTabs.length > 1 && (
           <div
             role="group"
             aria-label="Filter featured works by tattoo style"
@@ -238,78 +243,173 @@ export default function SelectedWorksCarousel({
           </div>
         )}
 
-        {/* Unified Responsive Carousel / Grid Track */}
-        {displayedWorks.length > 0 ? (
+        {/* Loading Skeleton (Prevents placeholder flash while live artworks fetch) */}
+        {isLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="flex flex-col gap-4 animate-pulse">
+                <div className="aspect-[3/4] w-full bg-white/[0.05] border border-white/10" />
+                <div className="h-3 w-20 bg-white/[0.06] rounded" />
+                <div className="h-5 w-40 bg-white/[0.08] rounded" />
+              </div>
+            ))}
+          </div>
+        ) : displayedWorks.length > 0 ? (
           <div className="flex flex-col gap-5">
-            <div
-              ref={trackRef}
-              onScroll={handleTrackScroll}
-              className={trackClassName}
-            >
-              {displayedWorks.map((item, idx) => (
-                <div key={item.id} className={cardWidthClass}>
-                  <button
-                    type="button"
-                    onClick={() => setLightboxIndex(idx)}
-                    aria-label={`Inspect ${item.title} (${item.category}) in full size`}
-                    className="group w-full text-left flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 h-full"
-                  >
-                    {/* Crisp Unobstructed Artwork Frame */}
-                    <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-900 border border-white/10 mb-4">
-                      <Image
-                        src={item.src}
-                        alt={item.title}
-                        fill
-                        sizes="(max-width: 768px) 80vw, (max-width: 1024px) 33vw, 25vw"
-                        className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
-                        loading="lazy"
-                      />
-                    </div>
-
-                    {/* Always-Readable Editorial Caption (Zero hover hiding) */}
-                    <div className="flex flex-col gap-2.5 flex-1 justify-between">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="inline-block text-emerald-300 text-[9px] font-sans tracking-[0.26em] uppercase font-bold mb-1.5">
-                            {item.category}
-                          </span>
-                          <h3 className="text-xl text-white font-serif tracking-wide italic leading-snug line-clamp-1">
-                            {item.title}
-                          </h3>
+            {isDesktopCarousel ? (
+              /* 5+ works: Mobile native scroll-snap peek track; Desktop GPU-translated viewport (zero trackpad drift / zero left clipping!) */
+              <div
+                className="overflow-x-auto md:overflow-hidden snap-x snap-mandatory scroll-pl-6 -mx-6 px-6 md:mx-0 md:px-0 no-scrollbar pb-2"
+                ref={mobileTrackRef}
+                onScroll={handleMobileScroll}
+                onTouchStart={handleDesktopTouchStart}
+                onTouchEnd={handleDesktopTouchEnd}
+              >
+                <div
+                  style={
+                    {
+                      "--slide-idx": safeDesktopIndex,
+                    } as React.CSSProperties
+                  }
+                  className={`flex gap-4 md:gap-6 ${
+                    shouldReduceMotion
+                      ? ""
+                      : "md:transition-transform md:duration-300 md:ease-out"
+                  } md:[transform:translate3d(calc(var(--slide-idx)*-1*((100%+24px)/3)),0,0)] lg:[transform:translate3d(calc(var(--slide-idx)*-1*((100%+24px)/4)),0,0)]`}
+                >
+                  {displayedWorks.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className="w-[78%] sm:w-[46%] md:w-[calc((100%-48px)/3)] lg:w-[calc((100%-72px)/4)] shrink-0 snap-start"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setLightboxIndex(idx)}
+                        aria-label={`Inspect ${item.title} (${item.category}) in full size`}
+                        className="group w-full text-left flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 h-full"
+                      >
+                        <div className="relative aspect-[3/4] w-full shrink-0 overflow-hidden bg-zinc-900 border border-white/10 mb-4">
+                          <Image
+                            src={item.src}
+                            alt={item.title}
+                            fill
+                            sizes="(max-width: 768px) 80vw, (max-width: 1024px) 33vw, 25vw"
+                            className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+                            loading="lazy"
+                          />
                         </div>
-                        <ArrowRight
-                          size={15}
-                          className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition-all duration-200 shrink-0 mt-1"
+
+                        <div className="flex flex-col gap-2.5 flex-1 justify-between">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="inline-block text-emerald-300 text-[9px] font-sans tracking-[0.26em] uppercase font-bold mb-1.5">
+                                {item.category}
+                              </span>
+                              <h3 className="text-xl text-white font-serif tracking-wide italic leading-snug line-clamp-1">
+                                {item.title}
+                              </h3>
+                            </div>
+                            <ArrowRight
+                              size={15}
+                              className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition-all duration-200 shrink-0 mt-1"
+                            />
+                          </div>
+
+                          <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                            <span className="truncate">
+                              {item.artist ? `by ${item.artist}` : "Art Heals Atelier"}
+                            </span>
+                            <span className="text-white/55 group-hover:text-white transition-colors shrink-0">
+                              Inspect
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* 1–4 matching works: consistent left-aligned 4-column desktop sizing (zero single-card shrink/collapse!) + swipe peek on mobile */
+              <div
+                ref={mobileTrackRef}
+                onScroll={handleMobileScroll}
+                className={
+                  hasMultiple
+                    ? "flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-pl-6 -mx-6 px-6 no-scrollbar pb-2 md:grid md:grid-cols-2 lg:grid-cols-4 md:gap-6 md:overflow-visible md:mx-0 md:px-0 md:pb-0"
+                    : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 w-full"
+                }
+              >
+                {displayedWorks.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={
+                      hasMultiple
+                        ? "w-[78%] sm:w-[54%] md:w-auto shrink-0 md:shrink snap-start"
+                        : "w-full"
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      aria-label={`Inspect ${item.title} (${item.category}) in full size`}
+                      className="group w-full text-left flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-950 h-full"
+                    >
+                      <div className="relative aspect-[3/4] w-full shrink-0 overflow-hidden bg-zinc-900 border border-white/10 mb-4">
+                        <Image
+                          src={item.src}
+                          alt={item.title}
+                          fill
+                          sizes="(max-width: 768px) 80vw, (max-width: 1024px) 50vw, 25vw"
+                          className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+                          loading="lazy"
                         />
                       </div>
 
-                      <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                        <span className="truncate">
-                          {item.artist ? `by ${item.artist}` : "Art Heals Atelier"}
-                        </span>
-                        <span className="text-white/55 group-hover:text-white transition-colors shrink-0">
-                          Inspect
-                        </span>
+                      <div className="flex flex-col gap-2.5 flex-1 justify-between">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="inline-block text-emerald-300 text-[9px] font-sans tracking-[0.26em] uppercase font-bold mb-1.5">
+                              {item.category}
+                            </span>
+                            <h3 className="text-xl text-white font-serif tracking-wide italic leading-snug line-clamp-1">
+                              {item.title}
+                            </h3>
+                          </div>
+                          <ArrowRight
+                            size={15}
+                            className="text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition-all duration-200 shrink-0 mt-1"
+                          />
+                        </div>
+
+                        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                          <span className="truncate">
+                            {item.artist ? `by ${item.artist}` : "Art Heals Atelier"}
+                          </span>
+                          <span className="text-white/55 group-hover:text-white transition-colors shrink-0">
+                            Inspect
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                </div>
-              ))}
-            </div>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Mobile Progress Dots & Slide Counter */}
             {hasMultiple && (
               <div className="flex md:hidden items-center justify-between gap-4 pt-1">
                 <div className="flex items-center gap-2">
                   {displayedWorks.map((item, idx) => {
-                    const isCurrent = idx === safeSlideIndex;
+                    const isCurrent = idx === safeMobileIndex;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => {
-                          setActiveSlideIndex(idx);
-                          scrollTrackTo(idx);
+                          setMobileIndex(idx);
+                          scrollMobileTo(idx);
                         }}
                         aria-label={`View artwork ${idx + 1}: ${item.title}`}
                         aria-current={isCurrent ? "true" : undefined}
@@ -326,7 +426,7 @@ export default function SelectedWorksCarousel({
                 </div>
 
                 <span className="font-mono text-[11px] tracking-widest text-zinc-400 tabular-nums">
-                  {pad(safeSlideIndex + 1)} / {pad(displayedWorks.length)}
+                  {pad(safeMobileIndex + 1)} / {pad(displayedWorks.length)}
                 </span>
               </div>
             )}
