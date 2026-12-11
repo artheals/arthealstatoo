@@ -221,119 +221,81 @@ interface AdminCardHubGridProps {
 }
 
 /**
- * Grouped Hub-and-Spoke Card Grid for the main Admin Control Room.
+ * Compact 3-cards-per-row Hub Grid designed to fit cleanly on a single laptop screen
+ * without scrolling (zero redundant group headers or oversized vertical gaps).
  */
 export function AdminCardHubGrid({ sections, onSelect }: AdminCardHubGridProps) {
-  const operationsCards = sections.filter((s) => s.group === "operations");
-  const contentCards = sections.filter((s) => s.group === "content");
-
-  const renderCard = (card: AdminSectionCardItem) => {
-    const Icon = card.icon;
-    const iconBoxClass = ICON_BOX_CLASSES[card.accentTone || "neutral"];
-    const badgeClass = BADGE_CLASSES[card.badgeTone || "neutral"];
-
-    return (
-      <button
-        key={card.id}
-        type="button"
-        data-testid={`hub-card-${card.id}`}
-        onClick={() => onSelect(card.id)}
-        className={`group text-left rounded-2xl p-6 border transition-colors duration-200 cursor-pointer flex flex-col justify-between gap-5 min-h-[178px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
-          card.highlight
-            ? "bg-emerald-500/[0.07] hover:bg-emerald-500/[0.12] border-emerald-500/35 hover:border-emerald-400/60"
-            : "bg-white/[0.03] hover:bg-white/[0.06] border-white/10 hover:border-white/25"
-        }`}
-      >
-        <div className="space-y-4">
-          {/* Top row: Icon + Live Badge */}
-          <div className="flex items-start justify-between gap-3">
-            <div
-              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${iconBoxClass}`}
-            >
-              <Icon size={20} />
-            </div>
-
-            {card.badgeText && (
-              <span
-                className={`px-2.5 py-1 rounded-full text-[11px] font-mono border shrink-0 ${badgeClass}`}
-              >
-                {card.badgeText}
-              </span>
-            )}
-          </div>
-
-          {/* Title + Plain-English Description */}
-          <div className="space-y-1.5">
-            <h3 className="font-serif text-xl md:text-2xl text-white group-hover:text-white transition-colors">
-              {card.label}
-            </h3>
-            <p className="text-xs sm:text-[13px] text-white/55 font-sans leading-relaxed">
-              {card.description}
-            </p>
-          </div>
-        </div>
-
-        {/* Bottom CTA row */}
-        <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs font-sans uppercase tracking-wider font-semibold">
-          <span
-            className={
-              card.highlight
-                ? "text-emerald-300"
-                : "text-white/65 group-hover:text-white transition-colors"
-            }
-          >
-            {card.ctaLabel}
-          </span>
-          <ArrowRight
-            size={15}
-            className={`transition-transform duration-200 group-hover:translate-x-1 ${
-              card.highlight ? "text-emerald-400" : "text-white/45 group-hover:text-white"
-            }`}
-          />
-        </div>
-      </button>
-    );
-  };
-
   return (
-    <div className="flex flex-col gap-10">
-      {operationsCards.length > 0 && (
-        <section aria-labelledby="hub-group-operations" className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2
-              id="hub-group-operations"
-              className="font-sans text-[11px] uppercase tracking-[0.25em] text-emerald-400 font-bold"
-            >
-              Daily Operations
-            </h2>
-            <span className="text-xs text-white/35 font-sans">
-              Bookings, analytics &amp; studio team
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {operationsCards.map(renderCard)}
-          </div>
-        </section>
-      )}
+    <section aria-label="Dashboard sections">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 lg:gap-4">
+        {sections.map((card) => {
+          const Icon = card.icon;
+          const iconBoxClass = ICON_BOX_CLASSES[card.accentTone || "neutral"];
+          const badgeClass = BADGE_CLASSES[card.badgeTone || "neutral"];
 
-      {contentCards.length > 0 && (
-        <section aria-labelledby="hub-group-content" className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2
-              id="hub-group-content"
-              className="font-sans text-[11px] uppercase tracking-[0.25em] text-white/60 font-bold"
+          return (
+            <button
+              key={card.id}
+              type="button"
+              data-testid={`hub-card-${card.id}`}
+              onClick={() => onSelect(card.id)}
+              className={`group text-left rounded-2xl p-4 lg:p-5 border transition-colors duration-200 cursor-pointer flex flex-col justify-between gap-3.5 min-h-[136px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
+                card.highlight
+                  ? "bg-emerald-500/[0.08] hover:bg-emerald-500/[0.14] border-emerald-500/35 hover:border-emerald-400/60"
+                  : "bg-white/[0.03] hover:bg-white/[0.06] border-white/10 hover:border-white/25"
+              }`}
             >
-              Website &amp; Studio Settings
-            </h2>
-            <span className="text-xs text-white/35 font-sans">
-              Manage public site content, hours &amp; email automation
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-            {contentCards.map(renderCard)}
-          </div>
-        </section>
-      )}
-    </div>
+              <div className="space-y-2.5">
+                {/* Top row: Icon + Title + Live Badge */}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${iconBoxClass}`}
+                    >
+                      <Icon size={18} />
+                    </div>
+                    <h3 className="font-serif text-lg lg:text-xl text-white leading-tight truncate">
+                      {card.label}
+                    </h3>
+                  </div>
+
+                  {card.badgeText && (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono border shrink-0 ${badgeClass}`}
+                    >
+                      {card.badgeText}
+                    </span>
+                  )}
+                </div>
+
+                {/* Concise 1-line description */}
+                <p className="text-xs text-white/55 font-sans leading-relaxed line-clamp-2">
+                  {card.description}
+                </p>
+              </div>
+
+              {/* Compact Footer CTA */}
+              <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-sans uppercase tracking-wider font-semibold">
+                <span
+                  className={
+                    card.highlight
+                      ? "text-emerald-300"
+                      : "text-white/60 group-hover:text-white transition-colors"
+                  }
+                >
+                  {card.ctaLabel}
+                </span>
+                <ArrowRight
+                  size={14}
+                  className={`transition-transform duration-200 group-hover:translate-x-1 ${
+                    card.highlight ? "text-emerald-400" : "text-white/45 group-hover:text-white"
+                  }`}
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

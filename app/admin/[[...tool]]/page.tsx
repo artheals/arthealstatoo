@@ -1761,7 +1761,7 @@ export default function CustomAdminDashboard() {
       </AnimatePresence>
 
       {/* Header */}
-      <header className="border-b border-white/10 bg-zinc-950/85 backdrop-blur-md px-4 sm:px-6 lg:px-12 py-4 sm:py-5 sticky top-0 z-40">
+      <header className="border-b border-white/10 bg-zinc-950/85 backdrop-blur-md px-4 sm:px-6 lg:px-10 py-3.5 sticky top-0 z-40">
         <div className="max-w-[1440px] mx-auto flex flex-wrap justify-between items-center gap-3">
           <button
             type="button"
@@ -1823,7 +1823,7 @@ export default function CustomAdminDashboard() {
 
       {/* Main Full-Width Hub & Spoke Workspace (Zero Sidebar Clutter) */}
       <div className="flex-1 w-full">
-        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-8 lg:py-10">
+        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10 py-5 lg:py-6">
           {/* Persistent Back-to-Hub Breadcrumb + Quick Switcher inside any sub-section */}
           {activeTab !== "overview" && (
             <AdminSectionBreadcrumb
@@ -2013,77 +2013,73 @@ export default function CustomAdminDashboard() {
             </motion.div>
           )}
 
-          {/* TAB 1: OVERVIEW — MASTER ADMIN / MANAGER CARD HUB */}
+          {/* TAB 1: OVERVIEW — MASTER ADMIN / MANAGER COMPACT CARD HUB */}
           {activeTab === "overview" && !isArtist && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-10">
-              <div className="flex flex-col gap-2">
-                <span className="font-sans text-[10px] uppercase tracking-[0.3em] text-emerald-400 font-semibold">
-                  Studio Control Room
-                </span>
-                <h1 className="text-3xl md:text-5xl font-serif">
-                  Welcome back, <span className="italic">Master Atelier.</span>
-                </h1>
-                <p className="text-white/50 font-sans text-sm font-light max-w-2xl">
-                  Pick a section below to manage client bookings, resident artists, portfolio gallery, or studio settings.
-                </p>
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-5">
+              {/* Single-Row Welcome + Compact Clickable KPI Strip (Fits Above Fold — Zero Scroll) */}
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-white/10">
+                <div className="flex flex-col gap-0.5">
+                  <h1 className="text-2xl md:text-3xl font-serif leading-tight">
+                    Welcome back, <span className="italic">Master Atelier.</span>
+                  </h1>
+                  <p className="text-white/45 font-sans text-xs">
+                    Select any studio card below to open it full screen.
+                  </p>
+                </div>
+
+                {/* Compact Inline KPI Pills */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab("bookings")}
+                    className="min-h-[48px] text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 hover:border-amber-400/45 px-3.5 py-2 rounded-xl flex items-center gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                  >
+                    <Clock size={15} className="text-amber-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-serif text-xl leading-none text-amber-300">{pendingBookingsCount}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-amber-200/70 font-mono mt-0.5">Pending</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab("bookings")}
+                    className="min-h-[48px] text-left bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 hover:border-emerald-400/45 px-3.5 py-2 rounded-xl flex items-center gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                  >
+                    <CalendarCheck size={15} className="text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-serif text-xl leading-none text-emerald-300">{confirmedBookingsCount}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-emerald-200/70 font-mono mt-0.5">Confirmed</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab("bookings")}
+                    className="min-h-[48px] text-left bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/25 px-3.5 py-2 rounded-xl flex items-center gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  >
+                    <CheckCircle2 size={15} className="text-white/60 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-serif text-xl leading-none text-white/90">{completedBookingsCount}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-white/45 font-mono mt-0.5">Completed</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab("analytics")}
+                    className="min-h-[48px] text-left bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/25 px-3.5 py-2 rounded-xl flex items-center gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  >
+                    <Inbox size={15} className="text-white/60 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-serif text-xl leading-none text-white/90">{bookings.length}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-white/45 font-mono mt-0.5">Total</div>
+                    </div>
+                  </button>
+                </div>
               </div>
 
-              {/* Compact Clickable Studio Pulse Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <button
-                  type="button"
-                  onClick={() => navigateToTab("bookings")}
-                  className="text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 hover:border-amber-400/45 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-                >
-                  <div className="flex justify-between items-center text-amber-400">
-                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Pending Review</span>
-                    <Clock size={16} />
-                  </div>
-                  <span className="font-serif text-3xl md:text-4xl font-light text-amber-300">{pendingBookingsCount}</span>
-                  <span className="text-[11px] text-amber-200/65 font-sans">Waiting for time &amp; confirmation</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigateToTab("bookings")}
-                  className="text-left bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 hover:border-emerald-400/45 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
-                >
-                  <div className="flex justify-between items-center text-emerald-400">
-                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Confirmed Sessions</span>
-                    <CalendarCheck size={16} />
-                  </div>
-                  <span className="font-serif text-3xl md:text-4xl font-light text-emerald-300">{confirmedBookingsCount}</span>
-                  <span className="text-[11px] text-emerald-200/65 font-sans">Scheduled on studio calendar</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigateToTab("bookings")}
-                  className="text-left bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/25 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-                >
-                  <div className="flex justify-between items-center text-white/60">
-                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Completed Works</span>
-                    <CheckCircle2 size={16} />
-                  </div>
-                  <span className="font-serif text-3xl md:text-4xl font-light text-white/90">{completedBookingsCount}</span>
-                  <span className="text-[11px] text-white/45 font-sans">Finished client sessions</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigateToTab("analytics")}
-                  className="text-left bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/25 p-5 rounded-2xl flex flex-col justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-                >
-                  <div className="flex justify-between items-center text-white/60">
-                    <span className="font-sans text-[10px] tracking-widest uppercase font-bold">Total Bookings</span>
-                    <Inbox size={16} />
-                  </div>
-                  <span className="font-serif text-3xl md:text-4xl font-light text-white/90">{bookings.length}</span>
-                  <span className="text-[11px] text-white/45 font-sans">All-time studio requests</span>
-                </button>
-              </div>
-
-              {/* Hub & Spoke Section Cards */}
+              {/* 3-Cards-Per-Row Compact Hub Grid */}
               <AdminCardHubGrid
                 sections={adminSections}
                 onSelect={(sectionId) => navigateToTab(sectionId)}
