@@ -8,17 +8,17 @@ import {
   Calendar,
   Check,
   AlertCircle,
-  AlertTriangle,
   User,
   ShieldAlert,
   Mail,
 } from "lucide-react";
 import type { Booking } from "@/types/supabase";
 import {
-  DEFAULT_STUDIO_SLOTS,
   getStudioDateString,
-  detectSlotConflicts,
+  buildSlotRangeLabel,
+  suggestStartAndDuration,
 } from "@/lib/slots";
+import SessionTimePicker from "@/components/ui/SessionTimePicker";
 
 interface EditBookingModalProps {
   isOpen: boolean;
@@ -27,6 +27,8 @@ interface EditBookingModalProps {
   onSuccess: (updatedBooking: Booking, rescheduleEmailSent?: boolean) => void;
   isArtist?: boolean;
   slotOptions?: string[];
+  openTime?: string;
+  closeTime?: string;
   artists?: { id: string; name: string }[];
   existingBookings?: Booking[];
   maxBookingsPerSlot?: number;
@@ -56,23 +58,20 @@ export default function EditBookingModal({
   onClose,
   onSuccess,
   isArtist = false,
-  slotOptions,
+  openTime = "10:00",
+  closeTime = "20:00",
   artists = [],
   existingBookings = [],
   maxBookingsPerSlot = 2,
 }: EditBookingModalProps) {
-  const slots =
-    slotOptions && slotOptions.length > 0 ? slotOptions : DEFAULT_STUDIO_SLOTS;
-
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [requestedDate, setRequestedDate] = useState("");
-  const [requestedTimeSlot, setRequestedTimeSlot] = useState(
-    slots[0] || "10:00 AM – 12:00 PM"
-  );
+  const [timeMode, setTimeMode] = useState<"picker" | "custom">("picker");
+  const [startMinutes, setStartMinutes] = useState(11 * 60);
+  const [durationMinutes, setDurationMinutes] = useState(120);
   const [customSlot, setCustomSlot] = useState("");
-  const [isCustomSlot, setIsCustomSlot] = useState(false);
   const [preferredArtist, setPreferredArtist] = useState("Any Available Artist");
   const [placement, setPlacement] = useState("");
   const [size, setSize] = useState("");
@@ -111,16 +110,17 @@ export default function EditBookingModal({
       setClientEmail(booking.clientEmail || "");
       setRequestedDate(booking.requestedDate || getStudioDateString(0));
 
-      const slot = booking.requestedTimeSlot || slots[0] || "10:00 AM – 12:00 PM";
-      if (slots.includes(slot)) {
-        setRequestedTimeSlot(slot);
-        setIsCustomSlot(false);
-        setCustomSlot("");
-      } else {
-        setRequestedTimeSlot(slots[0] || "10:00 AM – 12:00 PM");
-        setCustomSlot(slot);
-        setIsCustomSlot(true);
-      }
+      const initial = suggestStartAndDuration({
+        existingSlot: booking.requestedTimeSlot,
+        size: booking.size,
+        openTime,
+        closeTime,
+        preserveNonRangeAsCustom: true,
+      });
+      setTimeMode(initial.mode);
+      setStartMinutes(initial.startMinutes);
+      setDurationMinutes(initial.durationMinutes);
+      setCustomSlot(initial.customText);
 
       setPreferredArtist(booking.preferredArtist || "Any Available Artist");
       setPlacement(booking.placement || "");
@@ -130,10 +130,13 @@ export default function EditBookingModal({
       setNotifyOnReschedule(true);
       setError(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking, isOpen]);
+  }, [booking, isOpen, openTime, closeTime]);
 
-  const activeTimeSlot = isCustomSlot ? customSlot.trim() : requestedTimeSlot;
+  const activeTimeSlot =
+    timeMode === "custom"
+      ? customSlot.trim()
+      : buildSlotRangeLabel(startMinutes, durationMinutes);
+
   const scheduleChanged = Boolean(
     booking &&
       (requestedDate !== (booking.requestedDate || "") ||
@@ -146,18 +149,6 @@ export default function EditBookingModal({
       booking?.status === "confirmed" &&
       clientEmail.trim() &&
       scheduleChanged
-  );
-  const conflict = useMemo(
-    () =>
-      detectSlotConflicts({
-        bookings: existingBookings,
-        date: requestedDate,
-        slotLabel: activeTimeSlot,
-        preferredArtist,
-        maxCapacity: maxBookingsPerSlot,
-        excludeBookingId: booking?._id,
-      }),
-    [existingBookings, requestedDate, activeTimeSlot, preferredArtist, maxBookingsPerSlot, booking?._id]
   );
 
   // Body scroll lock & Escape dismissal
@@ -188,9 +179,8 @@ export default function EditBookingModal({
       return;
     }
 
-    const timeSlot = isCustomSlot ? customSlot.trim() : requestedTimeSlot;
-    if (!timeSlot) {
-      setError("Please provide a session time slot.");
+    if (!activeTimeSlot) {
+      setError("Please provide a session time.");
       return;
     }
 
@@ -208,7 +198,7 @@ export default function EditBookingModal({
           clientPhone: clientPhone.trim() || null,
           clientEmail: clientEmail.trim() || null,
           requestedDate,
-          requestedTimeSlot: timeSlot,
+          requestedTimeSlot: activeTimeSlot,
           ...(!isArtist ? { preferredArtist } : {}),
           placement: placement.trim() || null,
           size: size.trim() || null,
@@ -279,7 +269,7 @@ export default function EditBookingModal({
                   <p className="text-white/40 text-xs font-sans font-light mt-0.5">
                     {isArtist
                       ? "Update appointment details and tattoo specifications for this client."
-                      : "Update client contact information, session date, and tattoo specifications."}
+                      : "Update client contact information, session date & time, and tattoo details."}
                   </p>
                 </div>
               </div>
@@ -365,7 +355,7 @@ export default function EditBookingModal({
                       placeholder="e.g. Liam Walker"
                       value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
-                      className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                      className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                     />
                   </div>
 
@@ -381,7 +371,7 @@ export default function EditBookingModal({
                       placeholder="+977 9800000000"
                       value={clientPhone}
                       onChange={(e) => setClientPhone(e.target.value)}
-                      className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                      className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                     />
                   </div>
                 </div>
@@ -398,12 +388,12 @@ export default function EditBookingModal({
                     placeholder="client@example.com"
                     value={clientEmail}
                     onChange={(e) => setClientEmail(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                    className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                   />
                 </div>
               </div>
 
-              {/* Session Date & Time Slot */}
+              {/* Session Date, Artist & Start Time + Duration */}
               <div className="p-4 rounded-2xl bg-zinc-900/40 border border-white/10 space-y-4">
                 <div className="flex justify-between items-center">
                   <span className="text-white/70 text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
@@ -415,137 +405,75 @@ export default function EditBookingModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <span className="text-white/40 text-[10px] uppercase tracking-wider block">
+                <div className={`grid grid-cols-1 ${!isArtist ? "sm:grid-cols-2" : ""} gap-3`}>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="edit-booking-date"
+                      className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
+                    >
                       Session Date *
-                    </span>
+                    </label>
                     <input
+                      id="edit-booking-date"
                       type="date"
                       required
                       value={requestedDate}
                       onChange={(e) => setRequestedDate(e.target.value)}
-                      className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none [color-scheme:dark]"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-white/40 text-[10px] uppercase tracking-wider block">
-                      Time Slot *
-                    </span>
-                    {isCustomSlot ? (
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. 2:30 PM – 4:30 PM"
-                          value={customSlot}
-                          onChange={(e) => setCustomSlot(e.target.value)}
-                          className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3 py-2 text-white text-xs focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomSlot(false);
-                            if (!slots.includes(requestedTimeSlot)) {
-                              setRequestedTimeSlot(slots[0] || "10:00 AM – 12:00 PM");
-                            }
-                          }}
-                          className="text-[10px] uppercase text-white/50 hover:text-white border border-white/10 px-2 rounded-lg cursor-pointer"
-                        >
-                          Presets
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-2">
-                        <select
-                          value={requestedTimeSlot}
-                          onChange={(e) => setRequestedTimeSlot(e.target.value)}
-                          className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3 py-2 text-white text-xs focus:outline-none cursor-pointer"
-                        >
-                          {slots.map((s) => (
-                            <option key={s} value={s} className="bg-zinc-900 text-white">
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomSlot(true);
-                            setCustomSlot(requestedTimeSlot);
-                          }}
-                          className="text-[10px] uppercase text-white/50 hover:text-white border border-white/10 px-2.5 rounded-lg shrink-0 cursor-pointer"
-                        >
-                          Custom
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  {!isArtist && (
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="edit-booking-artist"
+                        className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
+                      >
+                        Assigned Resident Master
+                      </label>
+                      <select
+                        id="edit-booking-artist"
+                        value={preferredArtist}
+                        onChange={(e) => setPreferredArtist(e.target.value)}
+                        className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                      >
+                        <option value="Any Available Artist" className="bg-zinc-950">
+                          Any Available Resident Master
+                        </option>
+                        {uniqueArtistNames.map((name) => (
+                          <option key={name} value={name} className="bg-zinc-950">
+                            {name} (Resident Master)
+                          </option>
+                        ))}
+                        <option value="Guest Artist" className="bg-zinc-950">
+                          Visiting Guest Artist
+                        </option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
-                {/* Assigned Resident Master (Editable for Admin / Manager) */}
-                {!isArtist && (
-                  <div className="space-y-1.5 pt-2 border-t border-white/10">
-                    <label
-                      htmlFor="edit-booking-artist"
-                      className="text-white/50 text-[10px] uppercase tracking-wider font-medium block"
-                    >
-                      Assigned Resident Master
-                    </label>
-                    <select
-                      id="edit-booking-artist"
-                      value={preferredArtist}
-                      onChange={(e) => setPreferredArtist(e.target.value)}
-                      className="w-full bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none cursor-pointer"
-                    >
-                      <option value="Any Available Artist" className="bg-zinc-950">
-                        Any Available Resident Master
-                      </option>
-                      {uniqueArtistNames.map((name) => (
-                        <option key={name} value={name} className="bg-zinc-950">
-                          {name} (Resident Master)
-                        </option>
-                      ))}
-                      <option value="Guest Artist" className="bg-zinc-950">
-                        Visiting Guest Artist
-                      </option>
-                    </select>
-                  </div>
-                )}
-
-                {/* Live Schedule / Artist Conflict Warning (Non-blocking for front desk) */}
-                {conflict.hasConflict && (
-                  <div
-                    role="status"
-                    className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5"
-                  >
-                    <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
-                    <div className="space-y-1 leading-relaxed">
-                      {conflict.artistConflicts.length > 0 && (
-                        <p>
-                          <strong className="text-amber-300 font-semibold">Artist Conflict:</strong>{" "}
-                          {preferredArtist} already has {conflict.artistConflicts.length} active booking
-                          {conflict.artistConflicts.length > 1 ? "s" : ""} in this slot (
-                          {conflict.artistConflicts
-                            .map((c) => c.clientName || c.bookingRef || "Client")
-                            .join(", ")}
-                          ).
-                        </p>
-                      )}
-                      {conflict.isStudioFull && (
-                        <p>
-                          <strong className="text-amber-300 font-semibold">Chair Capacity Full:</strong>{" "}
-                          {conflict.totalInSlot}/{conflict.maxCapacity} chairs are already occupied on{" "}
-                          {requestedDate} ({activeTimeSlot}).
-                        </p>
-                      )}
-                      <p className="text-[11px] text-amber-200/70">
-                        You can still save to override if you are intentionally adjusting chairs.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                <div className="pt-2 border-t border-white/10">
+                  <SessionTimePicker
+                    idPrefix="edit-booking"
+                    mode={timeMode}
+                    onModeChange={setTimeMode}
+                    startMinutes={startMinutes}
+                    onStartMinutesChange={setStartMinutes}
+                    durationMinutes={durationMinutes}
+                    onDurationMinutesChange={setDurationMinutes}
+                    customText={customSlot}
+                    onCustomTextChange={setCustomSlot}
+                    date={requestedDate}
+                    preferredArtist={preferredArtist}
+                    existingBookings={existingBookings}
+                    excludeBookingId={booking._id}
+                    openTime={openTime}
+                    closeTime={closeTime}
+                    maxBookingsPerSlot={maxBookingsPerSlot}
+                    label="Session Time *"
+                  />
+                </div>
 
                 {/* Auto-Notify Client on Reschedule (Only appears when a Confirmed booking's schedule changed) */}
                 {canSendRescheduleEmail && (
@@ -581,7 +509,7 @@ export default function EditBookingModal({
                     placeholder="e.g. Left Inner Forearm"
                     value={placement}
                     onChange={(e) => setPlacement(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                    className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                   />
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {PLACEMENT_PILLS.slice(0, 4).map((p) => (
@@ -610,7 +538,7 @@ export default function EditBookingModal({
                     placeholder="e.g. Medium (10-15cm)"
                     value={size}
                     onChange={(e) => setSize(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                    className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                   />
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {SIZE_PILLS.map((s) => (
@@ -634,7 +562,7 @@ export default function EditBookingModal({
               {/* Concept / Idea */}
               <div className="space-y-1.5">
                 <label className="text-white/60 text-xs font-medium block">
-                  Tattoo Concept & Motif Notes
+                  Tattoo Concept &amp; Motif Notes
                 </label>
                 <textarea
                   rows={3}
@@ -648,14 +576,14 @@ export default function EditBookingModal({
               {/* Internal Notes */}
               <div className="space-y-1.5">
                 <label className="text-white/60 text-xs font-medium block">
-                  Atelier Notes & Instructions
+                  Atelier Notes &amp; Instructions
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. Reference photos discussed on Instagram, deposit status..."
                   value={adminNotes}
                   onChange={(e) => setAdminNotes(e.target.value)}
-                  className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                  className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                 />
               </div>
 
@@ -665,7 +593,7 @@ export default function EditBookingModal({
                   type="button"
                   onClick={onClose}
                   disabled={loading}
-                  className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-xs font-sans uppercase tracking-wider cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-xs font-sans uppercase tracking-wider cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -673,7 +601,7 @@ export default function EditBookingModal({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-black font-sans text-xs font-bold uppercase tracking-wider px-6 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-black font-sans text-xs font-bold uppercase tracking-wider px-6 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {loading ? (
                     <>

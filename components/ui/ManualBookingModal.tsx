@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -9,16 +9,16 @@ import {
   Calendar,
   Check,
   AlertCircle,
-  AlertTriangle,
   Sparkles,
   ShieldAlert,
 } from "lucide-react";
 import type { Booking } from "@/lib/supabase/queries";
 import {
-  DEFAULT_STUDIO_SLOTS,
   getStudioDateString,
-  detectSlotConflicts,
+  buildSlotRangeLabel,
+  suggestStartAndDuration,
 } from "@/lib/slots";
+import SessionTimePicker from "@/components/ui/SessionTimePicker";
 
 interface ManualBookingModalProps {
   isOpen: boolean;
@@ -26,6 +26,8 @@ interface ManualBookingModalProps {
   onSuccess: (booking: Booking) => void;
   artists?: { id: string; name: string }[];
   slotOptions?: string[];
+  openTime?: string;
+  closeTime?: string;
   initialDate?: string;
   initialSlot?: string;
   existingBookings?: Booking[];
@@ -61,15 +63,14 @@ export default function ManualBookingModal({
   onClose,
   onSuccess,
   artists = [],
-  slotOptions,
+  openTime = "10:00",
+  closeTime = "20:00",
   initialDate,
   initialSlot,
   existingBookings = [],
   maxBookingsPerSlot = 2,
   currentUser = null,
 }: ManualBookingModalProps) {
-  const slots =
-    slotOptions && slotOptions.length > 0 ? slotOptions : DEFAULT_STUDIO_SLOTS;
   const isArtist = currentUser?.role === "artist";
 
   // Form State (Admin front-desk defaults straight to walk-in; Artist auto-tags as dm)
@@ -79,13 +80,14 @@ export default function ManualBookingModal({
   const [clientEmail, setClientEmail] = useState("");
   const [requestedDate, setRequestedDate] = useState(() => getStudioDateString(0));
 
-  // Time Slot Selection (Immediate vs Scheduled)
+  // Time Selection (Immediate Walk-in vs Scheduled Start Time + Duration)
   const [slotType, setSlotType] = useState<"immediate" | "scheduled">(
     isArtist ? "scheduled" : "immediate"
   );
-  const [selectedSlot, setSelectedSlot] = useState(slots[0] || "10:00 AM – 12:00 PM");
+  const [timeMode, setTimeMode] = useState<"picker" | "custom">("picker");
+  const [startMinutes, setStartMinutes] = useState(11 * 60);
+  const [durationMinutes, setDurationMinutes] = useState(120);
   const [customSlot, setCustomSlot] = useState("");
-  const [isCustomSlot, setIsCustomSlot] = useState(false);
 
   // Tattoo Specs & Attribution
   const [preferredArtist, setPreferredArtist] = useState(
@@ -110,27 +112,27 @@ export default function ManualBookingModal({
 
     const artistMode = currentUser?.role === "artist";
     const hasPrefillSlot = Boolean(initialSlot && initialSlot.trim());
+    const hasFutureDatePrefill = Boolean(
+      initialDate && initialDate !== getStudioDateString(0)
+    );
     setClientName("");
     setClientPhone("");
     setClientEmail("");
     setRequestedDate(initialDate || getStudioDateString(0));
-    setSlotType(artistMode || hasPrefillSlot ? "scheduled" : "immediate");
+    setSlotType(
+      artistMode || hasPrefillSlot || hasFutureDatePrefill ? "scheduled" : "immediate"
+    );
 
-    if (hasPrefillSlot && initialSlot) {
-      if (slots.includes(initialSlot)) {
-        setSelectedSlot(initialSlot);
-        setIsCustomSlot(false);
-        setCustomSlot("");
-      } else {
-        setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
-        setCustomSlot(initialSlot);
-        setIsCustomSlot(true);
-      }
-    } else {
-      setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
-      setCustomSlot("");
-      setIsCustomSlot(false);
-    }
+    const initial = suggestStartAndDuration({
+      existingSlot: initialSlot,
+      openTime,
+      closeTime,
+      preserveNonRangeAsCustom: true,
+    });
+    setTimeMode(initial.mode);
+    setStartMinutes(initial.startMinutes);
+    setDurationMinutes(initial.durationMinutes);
+    setCustomSlot(initial.customText);
 
     setPreferredArtist(
       artistMode ? currentUser?.name || "Any Available Artist" : "Any Available Artist"
@@ -143,44 +145,17 @@ export default function ManualBookingModal({
     setStatus(artistMode ? "pending" : "confirmed");
     setAdminNotes("");
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isOpen,
     initialDate,
     initialSlot,
+    openTime,
+    closeTime,
     currentUser?.id,
     currentUser?.role,
     currentUser?.name,
     currentUser?.email,
   ]);
-
-  const activeScheduledSlot =
-    slotType === "scheduled"
-      ? isCustomSlot && customSlot.trim()
-        ? customSlot.trim()
-        : selectedSlot
-      : "";
-
-  const conflict = useMemo(
-    () =>
-      slotType === "scheduled"
-        ? detectSlotConflicts({
-            bookings: existingBookings,
-            date: requestedDate,
-            slotLabel: activeScheduledSlot,
-            preferredArtist,
-            maxCapacity: maxBookingsPerSlot,
-          })
-        : null,
-    [
-      slotType,
-      existingBookings,
-      requestedDate,
-      activeScheduledSlot,
-      preferredArtist,
-      maxBookingsPerSlot,
-    ]
-  );
 
   // Body scroll lock & Escape dismissal
   useEffect(() => {
@@ -228,15 +203,23 @@ export default function ManualBookingModal({
       return;
     }
 
+    const scheduledTimeSlot =
+      timeMode === "custom"
+        ? customSlot.trim()
+        : buildSlotRangeLabel(startMinutes, durationMinutes);
+
+    if (slotType === "scheduled" && !scheduledTimeSlot) {
+      setError("Please select a start time and duration.");
+      return;
+    }
+
     setError(null);
     setLoading(true);
 
     const timeSlot =
       slotType === "immediate"
         ? "Immediate Walk-in (Live Session)"
-        : isCustomSlot && customSlot.trim()
-        ? customSlot.trim()
-        : selectedSlot;
+        : scheduledTimeSlot;
 
     try {
       const res = await fetch("/api/admin/bookings", {
@@ -360,7 +343,7 @@ export default function ManualBookingModal({
                     placeholder="e.g. Liam Walker"
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                    className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                   />
                 </div>
 
@@ -376,7 +359,7 @@ export default function ManualBookingModal({
                     placeholder="+977 9800000000"
                     value={clientPhone}
                     onChange={(e) => setClientPhone(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                    className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -397,16 +380,16 @@ export default function ManualBookingModal({
                   }
                   value={clientEmail}
                   onChange={(e) => setClientEmail(e.target.value)}
-                  className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
+                  className="w-full min-h-[44px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white placeholder:text-white/20 text-sm focus:outline-none transition-colors"
                 />
               </div>
 
-              {/* Session Date & Time Slot */}
+              {/* Session Date, Artist & Timing */}
               <div className="p-4 rounded-2xl bg-zinc-900/40 border border-white/10 space-y-4">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                   <span className="text-white/70 text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
                     <Calendar size={13} className="text-emerald-400" />
-                    Session Timing & Schedule
+                    Session Timing &amp; Schedule
                   </span>
 
                   {!isArtist ? (
@@ -414,7 +397,7 @@ export default function ManualBookingModal({
                       <button
                         type="button"
                         onClick={() => setSlotType("immediate")}
-                        className={`px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`min-h-[34px] px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                           slotType === "immediate"
                             ? "bg-emerald-500 text-black font-bold shadow-sm"
                             : "text-white/50 hover:text-white"
@@ -427,7 +410,7 @@ export default function ManualBookingModal({
                       <button
                         type="button"
                         onClick={() => setSlotType("scheduled")}
-                        className={`px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`min-h-[34px] px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                           slotType === "scheduled"
                             ? "bg-white text-black font-bold shadow-sm"
                             : "text-white/50 hover:text-white"
@@ -444,135 +427,81 @@ export default function ManualBookingModal({
                   )}
                 </div>
 
+                {/* Date + Assigned Artist Row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <span className="text-white/40 text-[10px] uppercase tracking-wider block">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="manual-booking-date"
+                      className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
+                    >
                       Session Date
-                    </span>
+                    </label>
                     <input
+                      id="manual-booking-date"
                       type="date"
                       required
                       value={requestedDate}
                       onChange={(e) => setRequestedDate(e.target.value)}
-                      className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none [color-scheme:dark]"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-white/40 text-[10px] uppercase tracking-wider block">
-                      Time Slot
-                    </span>
-                    {slotType === "immediate" ? (
-                      <div className="w-full bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3.5 py-2 text-emerald-300 text-xs font-mono flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span>Immediate Live Session (Now)</span>
-                      </div>
-                    ) : isCustomSlot ? (
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="e.g. 2:30 PM – 4:30 PM"
-                          value={customSlot}
-                          onChange={(e) => setCustomSlot(e.target.value)}
-                          className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3 py-2 text-white text-xs focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomSlot(false);
-                            if (!slots.includes(selectedSlot)) {
-                              setSelectedSlot(slots[0] || "10:00 AM – 12:00 PM");
-                            }
-                          }}
-                          className="text-[10px] uppercase text-white/50 hover:text-white border border-white/10 px-2 rounded-lg cursor-pointer"
-                        >
-                          Presets
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-2">
-                        <select
-                          value={selectedSlot}
-                          onChange={(e) => setSelectedSlot(e.target.value)}
-                          className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3 py-2 text-white text-xs focus:outline-none cursor-pointer"
-                        >
-                          {slots.map((slot) => (
-                            <option key={slot} value={slot} className="bg-zinc-950 text-white">
-                              {slot}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomSlot(true);
-                            setCustomSlot(selectedSlot);
-                          }}
-                          className="text-[10px] uppercase text-white/50 hover:text-white border border-white/10 px-2.5 rounded-lg whitespace-nowrap cursor-pointer"
-                        >
-                          Custom
-                        </button>
-                      </div>
-                    )}
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="manual-booking-artist"
+                      className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
+                    >
+                      Assigned Resident Master
+                    </label>
+                    <select
+                      id="manual-booking-artist"
+                      value={preferredArtist}
+                      onChange={(e) => setPreferredArtist(e.target.value)}
+                      className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                    >
+                      <option value="Any Available Artist" className="bg-zinc-950">
+                        Any Available Resident Master
+                      </option>
+                      {uniqueArtistNames.map((name) => (
+                        <option key={name} value={name} className="bg-zinc-950">
+                          {name} (Resident Master)
+                        </option>
+                      ))}
+                      <option value="Guest Artist" className="bg-zinc-950">
+                        Visiting Guest Artist
+                      </option>
+                    </select>
                   </div>
                 </div>
 
-                {/* Live Slot / Artist Conflict Warning (Non-blocking for front-desk override) */}
-                {conflict?.hasConflict && (
-                  <div
-                    role="status"
-                    className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5"
-                  >
-                    <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
-                    <div className="space-y-1 leading-relaxed">
-                      {conflict.artistConflicts.length > 0 && (
-                        <p>
-                          <strong className="text-amber-300 font-semibold">Artist Conflict:</strong>{" "}
-                          {preferredArtist} already has {conflict.artistConflicts.length} active booking
-                          {conflict.artistConflicts.length > 1 ? "s" : ""} in this slot (
-                          {conflict.artistConflicts
-                            .map((c) => c.clientName || c.bookingRef || "Client")
-                            .join(", ")}
-                          ).
-                        </p>
-                      )}
-                      {conflict.isStudioFull && (
-                        <p>
-                          <strong className="text-amber-300 font-semibold">Chair Capacity Full:</strong>{" "}
-                          {conflict.totalInSlot}/{conflict.maxCapacity} chairs are already booked for{" "}
-                          {requestedDate} ({activeScheduledSlot}).
-                        </p>
-                      )}
-                      <p className="text-[11px] text-amber-200/70">
-                        Front-desk override is allowed if you are intentionally adding an extra chair.
-                      </p>
-                    </div>
+                {/* Immediate Walk-in Indicator OR Start Time + Duration Picker */}
+                {slotType === "immediate" ? (
+                  <div className="w-full min-h-[44px] bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-4 py-2.5 text-emerald-300 text-xs font-mono flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span>Immediate Live Session (Walk-in right now)</span>
+                  </div>
+                ) : (
+                  <div className="pt-2 border-t border-white/10">
+                    <SessionTimePicker
+                      idPrefix="manual-booking"
+                      mode={timeMode}
+                      onModeChange={setTimeMode}
+                      startMinutes={startMinutes}
+                      onStartMinutesChange={setStartMinutes}
+                      durationMinutes={durationMinutes}
+                      onDurationMinutesChange={setDurationMinutes}
+                      customText={customSlot}
+                      onCustomTextChange={setCustomSlot}
+                      date={requestedDate}
+                      preferredArtist={preferredArtist}
+                      existingBookings={existingBookings}
+                      openTime={openTime}
+                      closeTime={closeTime}
+                      maxBookingsPerSlot={maxBookingsPerSlot}
+                      label="Session Time *"
+                    />
                   </div>
                 )}
-              </div>
-
-              {/* Resident Artist Choice */}
-              <div className="space-y-1.5">
-                <label className="text-white/60 text-xs font-medium block">
-                  Assigned Resident Master
-                </label>
-                <select
-                  value={preferredArtist}
-                  onChange={(e) => setPreferredArtist(e.target.value)}
-                  className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none cursor-pointer"
-                >
-                  <option value="Any Available Artist" className="bg-zinc-950">
-                    Any Available Resident Master
-                  </option>
-                  {uniqueArtistNames.map((name) => (
-                    <option key={name} value={name} className="bg-zinc-950">
-                      {name} (Resident Master)
-                    </option>
-                  ))}
-                  <option value="Guest Artist" className="bg-zinc-950">
-                    Visiting Guest Artist
-                  </option>
-                </select>
               </div>
 
               {/* Placement & Quick Pills */}
@@ -585,7 +514,7 @@ export default function ManualBookingModal({
                   placeholder="e.g. Left Inner Forearm, Ribs"
                   value={placement}
                   onChange={(e) => setPlacement(e.target.value)}
-                  className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                  className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {PLACEMENT_PILLS.map((p) => (
@@ -615,7 +544,7 @@ export default function ManualBookingModal({
                   placeholder="e.g. Palm Size (~10x12cm), 2-3 hours"
                   value={size}
                   onChange={(e) => setSize(e.target.value)}
-                  className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                  className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-4 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {SIZE_PILLS.map((s) => (
@@ -665,7 +594,7 @@ export default function ManualBookingModal({
                       <button
                         type="button"
                         onClick={() => setStatus("confirmed")}
-                        className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                           status === "confirmed"
                             ? "bg-emerald-500 text-black border-emerald-400 shadow-md"
                             : "border-white/10 text-white/50 hover:bg-white/5"
@@ -677,7 +606,7 @@ export default function ManualBookingModal({
                       <button
                         type="button"
                         onClick={() => setStatus("completed")}
-                        className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                           status === "completed"
                             ? "bg-white text-black border-white shadow-md"
                             : "border-white/10 text-white/50 hover:bg-white/5"
@@ -698,7 +627,7 @@ export default function ManualBookingModal({
                     placeholder="e.g. Paid in cash, referral from hostel"
                     value={adminNotes}
                     onChange={(e) => setAdminNotes(e.target.value)}
-                    className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
+                    className="w-full min-h-[42px] bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white placeholder:text-white/20 text-xs focus:outline-none"
                   />
                 </div>
               </div>
@@ -715,7 +644,7 @@ export default function ManualBookingModal({
                         Auto-Attributed to Your Artist Profile
                       </div>
                       <div className="text-emerald-400/80 text-[11px] font-mono">
-                        {currentUser?.name} ({currentUser?.email}) • Commission & Loyalty Tracked
+                        {currentUser?.name} ({currentUser?.email}) • Commission &amp; Loyalty Tracked
                       </div>
                     </div>
                   </div>
@@ -731,7 +660,7 @@ export default function ManualBookingModal({
                       Staff Referral Attribution (Optional)
                     </label>
                     <span className="text-white/30 text-[10px] font-mono">
-                      Commission & Leaderboard
+                      Commission &amp; Leaderboard
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -744,7 +673,7 @@ export default function ManualBookingModal({
                         placeholder="e.g. Erik, Valentina, or Front Desk"
                         value={referredByName}
                         onChange={(e) => setReferredByName(e.target.value)}
-                        className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
                       />
                     </div>
                     <div className="space-y-1">
@@ -756,7 +685,7 @@ export default function ManualBookingModal({
                         placeholder="e.g. artist@studio.com"
                         value={referredByEmail}
                         onChange={(e) => setReferredByEmail(e.target.value)}
-                        className="w-full bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-white/40 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none"
                       />
                     </div>
                   </div>
@@ -769,7 +698,7 @@ export default function ManualBookingModal({
                   type="button"
                   onClick={onClose}
                   disabled={loading}
-                  className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-xs font-sans uppercase tracking-wider cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-xs font-sans uppercase tracking-wider cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -777,7 +706,7 @@ export default function ManualBookingModal({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="bg-white hover:bg-zinc-200 text-black font-sans text-xs font-bold uppercase tracking-wider px-6 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] bg-white hover:bg-zinc-200 text-black font-sans text-xs font-bold uppercase tracking-wider px-6 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {loading ? (
                     <>

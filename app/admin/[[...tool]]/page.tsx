@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -73,7 +73,6 @@ import EditBookingModal from "@/components/ui/EditBookingModal";
 import ConfirmBookingModal, {
   type ConfirmBookingSchedulePayload,
 } from "@/components/ui/ConfirmBookingModal";
-import { generateStudioSlots } from "@/lib/slots";
 import { extractHealingParagraphs } from "@/lib/healing-content";
 import {
   optimizeImageForUpload,
@@ -1381,17 +1380,6 @@ export default function CustomAdminDashboard() {
   const isAdmin = currentUser?.role === "admin";
   const isArtist = currentUser?.role === "artist";
 
-  const studioSlotOptions = useMemo(
-    () =>
-      generateStudioSlots({
-        openTime: settings.openTime,
-        closeTime: settings.closeTime,
-        slotDuration: settings.slotDuration,
-        bufferMinutes: settings.bufferMinutes,
-      }).map((slot) => slot.label),
-    [settings.openTime, settings.closeTime, settings.slotDuration, settings.bufferMinutes]
-  );
-
   const scopedBookings = isArtist
     ? bookings.filter((b) => {
         const uId = currentUser?.id || "";
@@ -2426,89 +2414,33 @@ export default function CustomAdminDashboard() {
                   )}
                 </div>
 
-                {/* 📅 Booking Engine Scheduling & Session Rules */}
-                <div className="flex flex-col gap-6 bg-white/[0.02] p-6 md:p-8 rounded-2xl border border-white/10">
+                {/* Holiday & Blocked Calendar Dates */}
+                <div className="flex flex-col gap-5 bg-white/[0.02] p-6 md:p-8 rounded-2xl border border-white/10">
                   <div className="flex flex-col gap-1">
                     <span className="font-sans text-xs uppercase tracking-widest font-bold text-white flex items-center gap-2">
-                      <CalendarCheck size={16} className="text-emerald-400" /> Booking Engine & Availability Rules
+                      <CalendarCheck size={16} className="text-emerald-400" /> Holiday &amp; Blocked Dates
                     </span>
-                    <span className="font-sans text-[10px] text-white/40">
-                      Controls time slot calculation, session duration, and calendar date blocks on `/inquire`.
+                    <span className="font-sans text-[11px] text-white/45">
+                      Block specific dates like Dashain, Tihar, or private events so clients cannot request them on the website.
                     </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    <div className="flex flex-col gap-2">
-                      <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
-                        Session Duration (Minutes)
-                      </label>
-                      <input
-                        type="number"
-                        min={15}
-                        step={15}
-                        value={settings.slotDuration}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          setSettings({ ...settings, slotDuration: Number.isNaN(val) ? 120 : Math.max(15, val) });
-                        }}
-                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 font-sans text-sm outline-none focus:border-white/40 transition-colors text-white"
-                      />
-                      <span className="text-[9px] text-white/30">e.g. 120 = 2 hours</span>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
-                        Cleanup Buffer (Minutes)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={5}
-                        value={settings.bufferMinutes}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          setSettings({ ...settings, bufferMinutes: Number.isNaN(val) ? 0 : Math.max(0, val) });
-                        }}
-                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 font-sans text-sm outline-none focus:border-white/40 transition-colors text-white"
-                      />
-                      <span className="text-[9px] text-white/30">Time to sterilize between clients</span>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
-                        Simultaneous Clients / Slot
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={settings.maxBookingsPerSlot}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          setSettings({ ...settings, maxBookingsPerSlot: Number.isNaN(val) ? 1 : Math.max(1, Math.min(10, val)) });
-                        }}
-                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 font-sans text-sm outline-none focus:border-white/40 transition-colors text-white"
-                      />
-                      <span className="text-[9px] text-white/30">Number of artists working in parallel</span>
-                    </div>
                   </div>
 
                   {/* Blocked Calendar Dates */}
-                  <div className="flex flex-col gap-3 pt-4 border-t border-white/5">
+                  <div className="flex flex-col gap-3">
                     <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
-                      Blocked Festival & Holiday Dates (Studio Closed on Calendar)
+                      Add a Holiday or Closed Date
                     </label>
-                    <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-3">
                       <input
                         type="date"
                         value={newBlockedDateInput}
                         onChange={(e) => setNewBlockedDateInput(e.target.value)}
-                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-2.5 font-sans text-xs outline-none focus:border-white/40 transition-colors text-white flex-1 max-w-xs"
+                        className="min-h-[44px] bg-black/60 border border-white/10 rounded-xl px-4 py-2.5 font-sans text-xs outline-none focus:border-white/40 transition-colors text-white flex-1 max-w-xs [color-scheme:dark]"
                       />
                       <button
                         type="button"
                         onClick={handleAddBlockedDate}
-                        className="bg-white/10 hover:bg-white/20 text-white text-xs px-4 py-2.5 rounded-xl font-sans uppercase tracking-wider font-semibold transition-colors cursor-pointer"
+                        className="min-h-[44px] bg-white/10 hover:bg-white/20 text-white text-xs px-5 py-2.5 rounded-xl font-sans uppercase tracking-wider font-semibold transition-colors cursor-pointer"
                       >
                         Block Date
                       </button>
@@ -2533,7 +2465,7 @@ export default function CustomAdminDashboard() {
                           </span>
                         ))
                       ) : (
-                        <span className="text-xs text-white/30 italic">No custom blocked calendar dates currently configured.</span>
+                        <span className="text-xs text-white/35 italic">No holiday or blocked dates added yet.</span>
                       )}
                     </div>
                   </div>
@@ -3750,7 +3682,8 @@ export default function CustomAdminDashboard() {
           );
         }}
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
-        slotOptions={studioSlotOptions}
+        openTime={settings.openTime}
+        closeTime={settings.closeTime}
         initialDate={manualBookingPrefill?.date}
         initialSlot={manualBookingPrefill?.slot}
         existingBookings={bookings}
@@ -3758,13 +3691,14 @@ export default function CustomAdminDashboard() {
         currentUser={currentUser}
       />
 
-      {/* Assign Time Slot & Confirm Booking Modal */}
+      {/* Assign Time & Confirm Booking Modal */}
       <ConfirmBookingModal
         isOpen={!!confirmingBooking}
         booking={confirmingBooking}
         onClose={() => setConfirmingBooking(null)}
         onConfirm={handleConfirmBookingWithSchedule}
-        slotOptions={studioSlotOptions}
+        openTime={settings.openTime}
+        closeTime={settings.closeTime}
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
         existingBookings={bookings}
         maxBookingsPerSlot={settings.maxBookingsPerSlot}
@@ -3780,7 +3714,8 @@ export default function CustomAdminDashboard() {
         booking={editingBooking}
         onSuccess={handleBookingUpdated}
         isArtist={isArtist}
-        slotOptions={studioSlotOptions}
+        openTime={settings.openTime}
+        closeTime={settings.closeTime}
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
         existingBookings={bookings}
         maxBookingsPerSlot={settings.maxBookingsPerSlot}

@@ -59,12 +59,150 @@ export interface GeneratedSlot {
 }
 
 export function formatMinutesTo12H(totalMinutes: number): string {
-  const hours24 = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours24 = Math.floor(normalized / 60);
+  const minutes = normalized % 60;
   const period = hours24 >= 12 ? "PM" : "AM";
   const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
   const minuteStr = minutes < 10 ? `0${minutes}` : `${minutes}`;
   return `${hours12}:${minuteStr} ${period}`;
+}
+
+export const STUDIO_DURATION_OPTIONS = [
+  { minutes: 60, label: "1 hr" },
+  { minutes: 120, label: "2 hrs" },
+  { minutes: 180, label: "3 hrs" },
+  { minutes: 240, label: "4 hrs" },
+  { minutes: 300, label: "5 hrs" },
+  { minutes: 360, label: "Full Day" },
+] as const;
+
+export interface StartTimeOption {
+  minutes: number;
+  label: string;
+}
+
+/**
+ * Generates clean 30-minute start time options across the studio's operating hours.
+ */
+export function generateStartTimeOptions(
+  openTime?: string | null,
+  closeTime?: string | null,
+  stepMinutes = 30
+): StartTimeOption[] {
+  const openMinutes = parseTimeToMinutes(openTime ?? "10:00", 10 * 60);
+  const closeMinutes = parseTimeToMinutes(closeTime ?? "20:00", 20 * 60);
+  const safeStep = Math.max(15, Math.min(stepMinutes, 60));
+  const lastStart = Math.max(openMinutes, closeMinutes - safeStep);
+
+  const options: StartTimeOption[] = [];
+  for (let m = openMinutes; m <= lastStart && options.length < 48; m += safeStep) {
+    options.push({ minutes: m, label: formatMinutesTo12H(m) });
+  }
+  return options;
+}
+
+/**
+ * Formats a start time (minutes from midnight) + duration (minutes) into the canonical
+ * studio range label e.g. "2:00 PM – 5:00 PM".
+ */
+export function buildSlotRangeLabel(startMinutes: number, durationMinutes: number): string {
+  const safeDuration = Math.max(15, Math.min(durationMinutes, 720));
+  return `${formatMinutesTo12H(startMinutes)} – ${formatMinutesTo12H(startMinutes + safeDuration)}`;
+}
+
+/**
+ * Human-readable duration label e.g. "1 hr", "1.5 hrs", "3 hrs", "6 hrs (Full Day)".
+ */
+export function formatDurationLabel(durationMinutes: number): string {
+  if (durationMinutes < 60) return `${durationMinutes} mins`;
+  const hours = durationMinutes / 60;
+  const formatted = Number.isInteger(hours) ? `${hours}` : `${Number(hours.toFixed(1))}`;
+  const unit = hours === 1 ? "hr" : "hrs";
+  return durationMinutes === 360 ? `${formatted} ${unit} (Full Day)` : `${formatted} ${unit}`;
+}
+
+export function doTimeRangesOverlap(
+  a: { startMinutes: number; endMinutes: number },
+  b: { startMinutes: number; endMinutes: number }
+): boolean {
+  return a.startMinutes < b.endMinutes && b.startMinutes < a.endMinutes;
+}
+
+/**
+ * Suggests the best initial Start Time + Duration for a booking based on its existing slot,
+ * client time-of-day hint ("Preferred: Afternoon"), and tattoo size ("Large", "Full Day").
+ */
+export function suggestStartAndDuration(params: {
+  existingSlot?: string | null;
+  size?: string | null;
+  openTime?: string | null;
+  closeTime?: string | null;
+  preserveNonRangeAsCustom?: boolean;
+}): {
+  mode: "picker" | "custom";
+  startMinutes: number;
+  durationMinutes: number;
+  customText: string;
+} {
+  const openMinutes = parseTimeToMinutes(params.openTime ?? "10:00", 10 * 60);
+  const closeMinutes = parseTimeToMinutes(params.closeTime ?? "20:00", 20 * 60);
+  const maxStart = Math.max(openMinutes, closeMinutes - 60);
+  const clampStart = (m: number) => Math.max(openMinutes, Math.min(m, maxStart));
+
+  const raw = (params.existingSlot || "").trim();
+  const parsed = raw ? parseSlotRangeMinutes(raw) : null;
+
+  if (parsed && parsed.endMinutes > parsed.startMinutes) {
+    const dur = parsed.endMinutes - parsed.startMinutes;
+    if (dur >= 15 && dur <= 720) {
+      return {
+        mode: "picker",
+        startMinutes: parsed.startMinutes,
+        durationMinutes: dur,
+        customText: raw,
+      };
+    }
+  }
+
+  // Derive smart fallback start time from client preference hint
+  const lowerSlot = raw.toLowerCase();
+  let suggestedStart = clampStart(Math.max(openMinutes, 11 * 60));
+  if (lowerSlot.includes("morning")) {
+    suggestedStart = clampStart(Math.max(openMinutes, 11 * 60));
+  } else if (lowerSlot.includes("afternoon")) {
+    suggestedStart = clampStart(14 * 60);
+  } else if (lowerSlot.includes("evening")) {
+    suggestedStart = clampStart(17 * 60);
+  }
+
+  // Derive smart fallback duration from tattoo size hint
+  const lowerSize = (params.size || "").toLowerCase();
+  let suggestedDuration = 120;
+  if (lowerSize.includes("full day") || lowerSize.includes("sleeve")) {
+    suggestedDuration = 360;
+  } else if (lowerSize.includes("large")) {
+    suggestedDuration = 180;
+  } else if (lowerSize.includes("small")) {
+    suggestedDuration = 60;
+  }
+
+  // Preserve non-range strings (e.g. "Immediate Walk-in (Live Session)" or unassigned notes in Edit modal)
+  if (raw && (params.preserveNonRangeAsCustom || !isUnassignedTimeSlot(raw))) {
+    return {
+      mode: "custom",
+      startMinutes: suggestedStart,
+      durationMinutes: suggestedDuration,
+      customText: raw,
+    };
+  }
+
+  return {
+    mode: "picker",
+    startMinutes: suggestedStart,
+    durationMinutes: suggestedDuration,
+    customText: "",
+  };
 }
 
 export function parseTimeToMinutes(
@@ -352,7 +490,9 @@ export interface SlotConflictSummary {
 
 /**
  * Checks whether placing a booking into `date` + `slotLabel` (optionally with a specific artist)
- * conflicts with active (non-archived, pending/confirmed) studio bookings.
+ * overlaps with active (non-archived, pending/confirmed) studio bookings.
+ * Uses real time-range overlap (`startA < endB && startB < endA`) whenever both slots parse
+ * as clock ranges, and falls back to exact text match for custom labels.
  */
 export function detectSlotConflicts(params: {
   bookings: SlotConflictBookingLike[];
@@ -365,7 +505,7 @@ export function detectSlotConflicts(params: {
   const maxCapacity = Math.max(1, params.maxCapacity ?? 2);
   const targetSlot = params.slotLabel.trim();
 
-  if (!params.date || !targetSlot) {
+  if (!params.date || !targetSlot || isUnassignedTimeSlot(targetSlot)) {
     return {
       totalInSlot: 0,
       maxCapacity,
@@ -376,14 +516,31 @@ export function detectSlotConflicts(params: {
     };
   }
 
+  const targetRange = parseSlotRangeMinutes(targetSlot);
+  const hasValidTargetRange = Boolean(
+    targetRange && targetRange.endMinutes > targetRange.startMinutes
+  );
+
   const slotBookings = params.bookings.filter((b) => {
     if (params.excludeBookingId && b._id === params.excludeBookingId) return false;
     if (b.isArchived === true) return false;
     if (b.status === "cancelled" || b.status === "completed") return false;
-    return (
-      b.requestedDate === params.date &&
-      (b.requestedTimeSlot || "").trim() === targetSlot
-    );
+    if (b.requestedDate !== params.date) return false;
+
+    const existingSlot = (b.requestedTimeSlot || "").trim();
+    if (!existingSlot || isUnassignedTimeSlot(existingSlot)) return false;
+
+    const existingRange = parseSlotRangeMinutes(existingSlot);
+    if (
+      hasValidTargetRange &&
+      targetRange &&
+      existingRange &&
+      existingRange.endMinutes > existingRange.startMinutes
+    ) {
+      return doTimeRangesOverlap(targetRange, existingRange);
+    }
+
+    return existingSlot.toLowerCase() === targetSlot.toLowerCase();
   });
 
   const isStudioFull = slotBookings.length >= maxCapacity;
@@ -404,4 +561,48 @@ export function detectSlotConflicts(params: {
     slotBookings,
     hasConflict: isStudioFull || artistConflicts.length > 0,
   };
+}
+
+/**
+ * Returns chronologically sorted active assigned bookings for a date,
+ * scoped to `preferredArtist` when a specific artist is selected (or full studio otherwise).
+ */
+export function getDaySchedulePreview(params: {
+  bookings: SlotConflictBookingLike[];
+  date: string;
+  preferredArtist?: string;
+  excludeBookingId?: string;
+}): {
+  isArtistScoped: boolean;
+  artistLabel: string;
+  items: SlotConflictBookingLike[];
+} {
+  const isArtistScoped = isSpecificArtistPreference(params.preferredArtist);
+  const artistLabel = isArtistScoped ? (params.preferredArtist || "").trim() : "Studio";
+  const targetArtistKey = isArtistScoped ? normalizeArtistKey(params.preferredArtist) : "";
+
+  if (!params.date) {
+    return { isArtistScoped, artistLabel, items: [] };
+  }
+
+  const items = params.bookings
+    .filter((b) => {
+      if (params.excludeBookingId && b._id === params.excludeBookingId) return false;
+      if (b.isArchived === true) return false;
+      if (b.status === "cancelled" || b.status === "completed") return false;
+      if (b.requestedDate !== params.date) return false;
+      const slot = (b.requestedTimeSlot || "").trim();
+      if (!slot || isUnassignedTimeSlot(slot)) return false;
+      if (isArtistScoped && normalizeArtistKey(b.preferredArtist) !== targetArtistKey) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const startA = parseSlotRangeMinutes(a.requestedTimeSlot || "")?.startMinutes ?? 9999;
+      const startB = parseSlotRangeMinutes(b.requestedTimeSlot || "")?.startMinutes ?? 9999;
+      return startA - startB;
+    });
+
+  return { isArtistScoped, artistLabel, items };
 }
