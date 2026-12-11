@@ -5,9 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
   UserPlus,
-  Phone,
-  MessageSquare,
-  Footprints,
   Clock,
   Calendar,
   Check,
@@ -75,10 +72,8 @@ export default function ManualBookingModal({
     slotOptions && slotOptions.length > 0 ? slotOptions : DEFAULT_STUDIO_SLOTS;
   const isArtist = currentUser?.role === "artist";
 
-  // Form State
-  const [source, setSource] = useState<"walk-in" | "phone" | "dm">(
-    isArtist ? "dm" : "walk-in"
-  );
+  // Form State (Admin front-desk defaults straight to walk-in; Artist auto-tags as dm)
+  const source: "walk-in" | "dm" = isArtist ? "dm" : "walk-in";
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [clientEmail, setClientEmail] = useState("");
@@ -115,7 +110,6 @@ export default function ManualBookingModal({
 
     const artistMode = currentUser?.role === "artist";
     const hasPrefillSlot = Boolean(initialSlot && initialSlot.trim());
-    setSource(artistMode ? "dm" : hasPrefillSlot ? "phone" : "walk-in");
     setClientName("");
     setClientPhone("");
     setClientEmail("");
@@ -320,7 +314,7 @@ export default function ManualBookingModal({
                   <p className="text-white/40 text-xs font-sans font-light">
                     {isArtist
                       ? "Direct client booking attributed to your portfolio for commission and loyalty tracking."
-                      : "Direct front-desk reservation for walk-in clients, phone calls, or WhatsApp."}
+                      : "Direct front-desk walk-in or studio reservation."}
                   </p>
                 </div>
               </div>
@@ -347,55 +341,6 @@ export default function ManualBookingModal({
                 >
                   <AlertCircle size={15} className="shrink-0" />
                   <span>{error}</span>
-                </div>
-              )}
-
-              {/* Source Selector (Admin / Manager only) */}
-              {!isArtist && (
-                <div className="space-y-2">
-                  <label className="text-white/50 text-[10px] uppercase tracking-widest font-semibold block">
-                    Booking Channel / Source
-                  </label>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {[
-                      {
-                        id: "walk-in" as const,
-                        label: "Walk-in (Shop)",
-                        icon: Footprints,
-                        color: "text-blue-400 border-blue-500/40 bg-blue-500/10",
-                      },
-                      {
-                        id: "phone" as const,
-                        label: "Phone Call",
-                        icon: Phone,
-                        color: "text-purple-400 border-purple-500/40 bg-purple-500/10",
-                      },
-                      {
-                        id: "dm" as const,
-                        label: "WhatsApp / DM",
-                        icon: MessageSquare,
-                        color: "text-emerald-400 border-emerald-500/40 bg-emerald-500/10",
-                      },
-                    ].map((s) => {
-                      const Icon = s.icon;
-                      const active = source === s.id;
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => setSource(s.id)}
-                          className={`p-3 rounded-2xl border flex items-center justify-center gap-2 text-xs font-medium transition-all cursor-pointer ${
-                            active
-                              ? `${s.color} font-bold shadow-sm`
-                              : "border-white/10 text-white/50 hover:bg-white/5 hover:text-white"
-                          }`}
-                        >
-                          <Icon size={14} />
-                          <span>{s.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               )}
 

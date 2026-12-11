@@ -89,7 +89,6 @@ interface BookingsEngineProps {
 const BOOKINGS_PER_PAGE = 10;
 
 type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
-type SourceFilter = "all" | "walk-in" | "phone" | "dm" | "online";
 type DateScope = "upcoming" | "today" | "past" | "all";
 
 function isHistoryStatusTab(tab: StatusFilter): boolean {
@@ -138,7 +137,7 @@ export default function BookingsEngine({
 
   const [viewMode, setViewMode] = useState<"list" | "schedule">("list");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [walkInsOnly, setWalkInsOnly] = useState<boolean>(false);
   // Live tabs default to "upcoming" (Today + Future); history tabs auto-switch to "all"
   const [dateScope, setDateScope] = useState<DateScope>("upcoming");
   const [artistFilter, setArtistFilter] = useState<string>("all");
@@ -155,8 +154,8 @@ export default function BookingsEngine({
     setDateScope(isHistoryStatusTab(next) ? "all" : "upcoming");
     setCurrentPage(1);
   };
-  const updateSourceFilter = (next: SourceFilter) => {
-    setSourceFilter(next);
+  const toggleWalkInsOnly = () => {
+    setWalkInsOnly((prev) => !prev);
     setCurrentPage(1);
   };
   const updateDateScope = (next: DateScope) => {
@@ -172,7 +171,7 @@ export default function BookingsEngine({
     setCurrentPage(1);
   };
   const clearSecondaryFilters = () => {
-    setSourceFilter("all");
+    setWalkInsOnly(false);
     setDateScope(defaultDateScopeForTab);
     setArtistFilter("all");
     setSearchQuery("");
@@ -264,9 +263,8 @@ export default function BookingsEngine({
           });
 
     const matched = base.filter((b) => {
-      if (sourceFilter !== "all") {
-        const src = b.bookingSource || "online";
-        if (src !== sourceFilter) return false;
+      if (walkInsOnly && b.bookingSource !== "walk-in") {
+        return false;
       }
 
       if (dateScope !== "all") {
@@ -311,7 +309,7 @@ export default function BookingsEngine({
     archivedBookings,
     liveQueueBookings,
     nonArchivedBookings,
-    sourceFilter,
+    walkInsOnly,
     dateScope,
     todayStr,
     isArtist,
@@ -409,7 +407,7 @@ export default function BookingsEngine({
   }, [filteredBookings, safePage]);
 
   const hasSecondaryFilters =
-    sourceFilter !== "all" ||
+    walkInsOnly ||
     dateScope !== defaultDateScopeForTab ||
     artistFilter !== "all" ||
     searchQuery.trim().length > 0;
@@ -967,11 +965,11 @@ export default function BookingsEngine({
             })}
           </div>
 
-          {/* Search, Date Scope, Artist & Channel Controls */}
-          <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-4 flex flex-col gap-4">
-            <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+          {/* Single-Row Search, Date Scope, Walk-Ins & Artist Toolbar */}
+          <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-3.5 flex flex-col gap-3">
+            <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
               {/* Instant Search Input */}
-              <div className="relative flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[200px]">
                 <Search
                   size={15}
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35 pointer-events-none"
@@ -996,7 +994,7 @@ export default function BookingsEngine({
                 )}
               </div>
 
-              {/* Single-Row Segmented Date Scope Control (Zero Orphan Wrap) */}
+              {/* Single-Row Segmented Date Scope Control */}
               <div
                 role="group"
                 aria-label="Date scope filter"
@@ -1025,9 +1023,24 @@ export default function BookingsEngine({
                 ))}
               </div>
 
+              {/* Compact Walk-Ins Quick Toggle */}
+              <button
+                type="button"
+                aria-pressed={walkInsOnly}
+                onClick={toggleWalkInsOnly}
+                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-[11px] font-sans uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 border shrink-0 self-start xl:self-auto ${
+                  walkInsOnly
+                    ? "bg-blue-500/20 text-blue-200 border-blue-400/40 font-semibold shadow-sm"
+                    : "bg-black/60 text-white/60 border-white/15 hover:text-white hover:border-white/30"
+                }`}
+              >
+                <Footprints size={13} className={walkInsOnly ? "text-blue-300" : "text-white/45"} />
+                <span>Walk-Ins</span>
+              </button>
+
               {/* Artist Filter (Admin / Manager only) */}
               {!isArtist && (
-                <div className="w-full xl:w-52 shrink-0">
+                <div className="w-full xl:w-48 shrink-0">
                   <CustomSelect
                     compact
                     ariaLabel="Filter bookings by artist"
@@ -1040,55 +1053,21 @@ export default function BookingsEngine({
               )}
             </div>
 
-            {/* Channel Filter Pills */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs font-sans">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-white/40 text-[10px] uppercase tracking-widest mr-1 font-mono">
-                  Channel:
-                </span>
-                {(
-                  [
-                    { id: "all", label: "All Channels", icon: null },
-                    { id: "walk-in", label: "Walk-ins", icon: Footprints },
-                    { id: "phone", label: "Phone Calls", icon: Phone },
-                    { id: "dm", label: "WhatsApp / DM", icon: MessageSquare },
-                    { id: "online", label: "Online Web", icon: Globe },
-                  ] as const
-                ).map((s) => {
-                  const Icon = s.icon;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => updateSourceFilter(s.id)}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 border ${
-                        sourceFilter === s.id
-                          ? "bg-white/20 text-white font-semibold border-white/30"
-                          : "bg-white/5 text-white/50 border-white/5 hover:text-white"
-                      }`}
-                    >
-                      {Icon && <Icon size={12} />}
-                      <span>{s.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-3 text-[11px] font-mono text-white/45">
+            {hasSecondaryFilters && (
+              <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-[11px] font-mono text-white/50">
                 <span>
-                  {filteredBookings.length} booking{filteredBookings.length === 1 ? "" : "s"}
+                  {filteredBookings.length} matching booking{filteredBookings.length === 1 ? "" : "s"}
+                  {walkInsOnly ? " • Walk-Ins only" : ""}
                 </span>
-                {hasSecondaryFilters && (
-                  <button
-                    type="button"
-                    onClick={clearSecondaryFilters}
-                    className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
-                  >
-                    Clear Filters
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={clearSecondaryFilters}
+                  className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
+                >
+                  Clear Filters
+                </button>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Overdue Wrap-Up Safety Banner (Past Pending/Confirmed sessions hidden by default Upcoming scope) */}
