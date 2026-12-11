@@ -42,10 +42,12 @@ import {
   shiftDateString,
   normalizeArtistKey,
   isSpecificArtistPreference,
+  parseSlotRangeMinutes,
 } from "@/lib/slots";
 import {
   createWhatsAppWebLink,
   generateWhatsAppMessage,
+  type BookingEmailEvent,
   type StudioInfo,
 } from "@/lib/notifications";
 import CustomSelect from "@/components/ui/CustomSelect";
@@ -88,7 +90,33 @@ const BOOKINGS_PER_PAGE = 10;
 
 type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
 type SourceFilter = "all" | "walk-in" | "phone" | "dm" | "online";
-type DateScope = "all" | "today" | "upcoming" | "past";
+type DateScope = "upcoming" | "today" | "past" | "all";
+
+function isHistoryStatusTab(tab: StatusFilter): boolean {
+  return tab === "completed" || tab === "cancelled" || tab === "archived";
+}
+
+function isLiveBooking(b: Booking): boolean {
+  return b.status === "pending" || b.status === "confirmed" || !b.status;
+}
+
+function matchesSearchQuery(b: Booking, q: string): boolean {
+  if (!q) return true;
+  const haystack = [
+    b.clientName,
+    b.bookingRef,
+    b.clientPhone,
+    b.clientEmail,
+    b.preferredArtist,
+    b.placement,
+    b.concept,
+    b.referredByName,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(q);
+}
 
 export default function BookingsEngine({
   bookings,
@@ -111,14 +139,20 @@ export default function BookingsEngine({
   const [viewMode, setViewMode] = useState<"list" | "schedule">("list");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [dateScope, setDateScope] = useState<DateScope>("all");
+  // Live tabs default to "upcoming" (Today + Future); history tabs auto-switch to "all"
+  const [dateScope, setDateScope] = useState<DateScope>("upcoming");
   const [artistFilter, setArtistFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [scheduleDate, setScheduleDate] = useState<string>(todayStr);
 
+  const defaultDateScopeForTab: DateScope = isHistoryStatusTab(statusFilter)
+    ? "all"
+    : "upcoming";
+
   const updateStatusFilter = (next: StatusFilter) => {
     setStatusFilter(next);
+    setDateScope(isHistoryStatusTab(next) ? "all" : "upcoming");
     setCurrentPage(1);
   };
   const updateSourceFilter = (next: SourceFilter) => {
@@ -139,7 +173,7 @@ export default function BookingsEngine({
   };
   const clearSecondaryFilters = () => {
     setSourceFilter("all");
-    setDateScope("all");
+    setDateScope(defaultDateScopeForTab);
     setArtistFilter("all");
     setSearchQuery("");
     setCurrentPage(1);
@@ -156,8 +190,8 @@ export default function BookingsEngine({
     [settings.studioName, settings.phone, settings.email, settings.address, settings.googleMapsUrl]
   );
 
-  // Status counts (computed across all role-scoped bookings)
-  const activeBookings = useMemo(
+  // Non-archived vs archived bookings
+  const nonArchivedBookings = useMemo(
     () => bookings.filter((b) => b.isArchived !== true),
     [bookings]
   );
@@ -165,18 +199,34 @@ export default function BookingsEngine({
     () => bookings.filter((b) => b.isArchived === true),
     [bookings]
   );
+  // Live active work queue = ONLY Pending + Confirmed (never Completed or Cancelled)
+  const liveQueueBookings = useMemo(
+    () => nonArchivedBookings.filter(isLiveBooking),
+    [nonArchivedBookings]
+  );
 
   const counts = useMemo(
     () => ({
-      all: activeBookings.length,
-      pending: activeBookings.filter((b) => b.status === "pending" || !b.status).length,
-      confirmed: activeBookings.filter((b) => b.status === "confirmed").length,
-      completed: activeBookings.filter((b) => b.status === "completed").length,
-      cancelled: activeBookings.filter((b) => b.status === "cancelled").length,
+      all: liveQueueBookings.length,
+      pending: nonArchivedBookings.filter((b) => b.status === "pending" || !b.status).length,
+      confirmed: nonArchivedBookings.filter((b) => b.status === "confirmed").length,
+      completed: nonArchivedBookings.filter((b) => b.status === "completed").length,
+      cancelled: nonArchivedBookings.filter((b) => b.status === "cancelled").length,
       archived: archivedBookings.length,
     }),
-    [activeBookings, archivedBookings]
+    [liveQueueBookings, nonArchivedBookings, archivedBookings]
   );
+
+  // Past open bookings that staff may have forgotten to mark Completed or Cancelled
+  const overdueOpenCount = useMemo(() => {
+    if (isHistoryStatusTab(statusFilter)) return 0;
+    return liveQueueBookings.filter((b) => {
+      if ((b.requestedDate || "") >= todayStr) return false;
+      if (statusFilter === "pending") return b.status === "pending" || !b.status;
+      if (statusFilter === "confirmed") return b.status === "confirmed";
+      return true;
+    }).length;
+  }, [liveQueueBookings, statusFilter, todayStr]);
 
   // Deduplicated Artist Filter options
   const artistFilterOptions = useMemo(() => {
@@ -199,20 +249,21 @@ export default function BookingsEngine({
     ];
   }, [artists, bookings]);
 
-  // Filtered list for List View
+  // Filtered + Context-Sorted list for List View
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const base =
       statusFilter === "archived"
         ? archivedBookings
-        : activeBookings.filter((b) => {
-            if (statusFilter === "all") return true;
+        : statusFilter === "all"
+        ? liveQueueBookings
+        : nonArchivedBookings.filter((b) => {
             if (statusFilter === "pending") return b.status === "pending" || !b.status;
             return b.status === statusFilter;
           });
 
-    return base.filter((b) => {
+    const matched = base.filter((b) => {
       if (sourceFilter !== "all") {
         const src = b.bookingSource || "online";
         if (src !== sourceFilter) return false;
@@ -233,35 +284,121 @@ export default function BookingsEngine({
         }
       }
 
-      if (q) {
-        const haystack = [
-          b.clientName,
-          b.bookingRef,
-          b.clientPhone,
-          b.clientEmail,
-          b.preferredArtist,
-          b.placement,
-          b.concept,
-          b.referredByName,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
+      return matchesSearchQuery(b, q);
+    });
+
+    // Context-aware sort:
+    // - Live tabs (All Active / Pending / Confirmed): soonest session first (top-to-bottom desk workflow)
+    // - History tabs (Completed / Cancelled / Archived): most recent session first
+    const descending = isHistoryStatusTab(statusFilter);
+    return [...matched].sort((a, b) => {
+      const dateA = a.requestedDate || "";
+      const dateB = b.requestedDate || "";
+      if (dateA !== dateB) {
+        return descending ? dateB.localeCompare(dateA) : dateA.localeCompare(dateB);
       }
 
-      return true;
+      const startA = parseSlotRangeMinutes(a.requestedTimeSlot || "")?.startMinutes ?? 9999;
+      const startB = parseSlotRangeMinutes(b.requestedTimeSlot || "")?.startMinutes ?? 9999;
+      if (startA !== startB) {
+        return descending ? startB - startA : startA - startB;
+      }
+
+      return (b.submittedAt || "").localeCompare(a.submittedAt || "");
     });
   }, [
     statusFilter,
     archivedBookings,
-    activeBookings,
+    liveQueueBookings,
+    nonArchivedBookings,
     sourceFilter,
     dateScope,
     todayStr,
     isArtist,
     artistFilter,
     searchQuery,
+  ]);
+
+  // Cross-tab search discovery when search yields 0 results in the current view
+  const searchSuggestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || filteredBookings.length > 0) return [];
+
+    const suggestions: Array<{
+      label: string;
+      count: number;
+      targetStatus: StatusFilter;
+      targetDateScope: DateScope;
+    }> = [];
+
+    const pastOpenMatches = liveQueueBookings.filter(
+      (b) => (b.requestedDate || "") < todayStr && matchesSearchQuery(b, q)
+    ).length;
+    if (pastOpenMatches > 0 && !(statusFilter === "all" && dateScope === "past")) {
+      suggestions.push({
+        label: "Past Active",
+        count: pastOpenMatches,
+        targetStatus: "all",
+        targetDateScope: "past",
+      });
+    }
+
+    const upcomingOpenMatches = liveQueueBookings.filter(
+      (b) => (b.requestedDate || "") >= todayStr && matchesSearchQuery(b, q)
+    ).length;
+    if (upcomingOpenMatches > 0 && isHistoryStatusTab(statusFilter)) {
+      suggestions.push({
+        label: "All Active",
+        count: upcomingOpenMatches,
+        targetStatus: "all",
+        targetDateScope: "upcoming",
+      });
+    }
+
+    const completedMatches = nonArchivedBookings.filter(
+      (b) => b.status === "completed" && matchesSearchQuery(b, q)
+    ).length;
+    if (completedMatches > 0 && statusFilter !== "completed") {
+      suggestions.push({
+        label: "Completed",
+        count: completedMatches,
+        targetStatus: "completed",
+        targetDateScope: "all",
+      });
+    }
+
+    const cancelledMatches = nonArchivedBookings.filter(
+      (b) => b.status === "cancelled" && matchesSearchQuery(b, q)
+    ).length;
+    if (cancelledMatches > 0 && statusFilter !== "cancelled") {
+      suggestions.push({
+        label: "Cancelled",
+        count: cancelledMatches,
+        targetStatus: "cancelled",
+        targetDateScope: "all",
+      });
+    }
+
+    const archivedMatches = archivedBookings.filter((b) => matchesSearchQuery(b, q)).length;
+    if (archivedMatches > 0 && statusFilter !== "archived") {
+      suggestions.push({
+        label: "Archived",
+        count: archivedMatches,
+        targetStatus: "archived",
+        targetDateScope: "all",
+      });
+    }
+
+    return suggestions;
+  }, [
+    searchQuery,
+    filteredBookings.length,
+    liveQueueBookings,
+    nonArchivedBookings,
+    archivedBookings,
+    todayStr,
+    statusFilter,
+    dateScope,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBookings.length / BOOKINGS_PER_PAGE));
@@ -273,7 +410,7 @@ export default function BookingsEngine({
 
   const hasSecondaryFilters =
     sourceFilter !== "all" ||
-    dateScope !== "all" ||
+    dateScope !== defaultDateScopeForTab ||
     artistFilter !== "all" ||
     searchQuery.trim().length > 0;
 
@@ -311,10 +448,10 @@ export default function BookingsEngine({
   ]);
 
   const dayScheduleData = useMemo(() => {
-    const dayActive = activeBookings.filter(
+    const dayActive = nonArchivedBookings.filter(
       (b) => b.requestedDate === scheduleDate && b.status !== "cancelled"
     );
-    const dayCancelled = activeBookings.filter(
+    const dayCancelled = nonArchivedBookings.filter(
       (b) => b.requestedDate === scheduleDate && b.status === "cancelled"
     );
     const presetLabels = new Set(generatedSlots.map((s) => s.label));
@@ -343,16 +480,18 @@ export default function BookingsEngine({
       customOrWalkIn,
       dayCancelled,
     };
-  }, [activeBookings, scheduleDate, generatedSlots]);
+  }, [nonArchivedBookings, scheduleDate, generatedSlots]);
 
   const maxChairs = Math.max(1, settings.maxBookingsPerSlot || 2);
 
   const buildBookingWhatsAppLink = (b: Booking) => {
     if (!b.clientPhone) return "";
     const status = b.status || "pending";
-    const event: "confirmed" | "cancelled" | "received" =
+    const event: BookingEmailEvent =
       status === "confirmed"
         ? "confirmed"
+        : status === "completed"
+        ? "completed"
         : status === "cancelled"
         ? "cancelled"
         : "received";
@@ -830,9 +969,9 @@ export default function BookingsEngine({
 
           {/* Search, Date Scope, Artist & Channel Controls */}
           <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-4 flex flex-col gap-4">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div className="flex flex-col xl:flex-row xl:items-center gap-3">
               {/* Instant Search Input */}
-              <div className={`relative ${isArtist ? "lg:col-span-7" : "lg:col-span-5"}`}>
+              <div className="relative flex-1 min-w-[220px]">
                 <Search
                   size={15}
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35 pointer-events-none"
@@ -857,28 +996,28 @@ export default function BookingsEngine({
                 )}
               </div>
 
-              {/* Date Scope Pills */}
+              {/* Single-Row Segmented Date Scope Control (Zero Orphan Wrap) */}
               <div
-                className={`flex flex-wrap items-center gap-1.5 ${
-                  isArtist ? "lg:col-span-5 lg:justify-end" : "lg:col-span-4"
-                }`}
+                role="group"
+                aria-label="Date scope filter"
+                className="inline-flex items-center p-1 rounded-xl bg-black/60 border border-white/10 shrink-0 self-start xl:self-auto overflow-x-auto max-w-full"
               >
                 {(
                   [
-                    { id: "all", label: "All Dates" },
-                    { id: "today", label: "Today" },
                     { id: "upcoming", label: "Upcoming" },
+                    { id: "today", label: "Today" },
                     { id: "past", label: "Past" },
+                    { id: "all", label: "All Dates" },
                   ] as const
                 ).map((scope) => (
                   <button
                     key={scope.id}
                     type="button"
                     onClick={() => updateDateScope(scope.id)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-sans uppercase tracking-wider transition-colors cursor-pointer border ${
+                    className={`min-h-[34px] px-3 py-1.5 rounded-lg text-[11px] font-sans uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
                       dateScope === scope.id
-                        ? "bg-white/20 text-white font-semibold border-white/30"
-                        : "bg-black/40 text-white/50 border-white/10 hover:text-white"
+                        ? "bg-white/20 text-white font-semibold shadow-sm"
+                        : "text-white/50 hover:text-white"
                     }`}
                   >
                     {scope.label}
@@ -888,7 +1027,7 @@ export default function BookingsEngine({
 
               {/* Artist Filter (Admin / Manager only) */}
               {!isArtist && (
-                <div className="lg:col-span-3">
+                <div className="w-full xl:w-52 shrink-0">
                   <CustomSelect
                     compact
                     ariaLabel="Filter bookings by artist"
@@ -951,6 +1090,30 @@ export default function BookingsEngine({
               </div>
             </div>
           </div>
+
+          {/* Overdue Wrap-Up Safety Banner (Past Pending/Confirmed sessions hidden by default Upcoming scope) */}
+          {!isHistoryStatusTab(statusFilter) &&
+            dateScope !== "past" &&
+            overdueOpenCount > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-amber-100">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle size={15} className="text-amber-400 shrink-0" />
+                  <span>
+                    <strong className="text-amber-300 font-semibold">
+                      {overdueOpenCount} past open {overdueOpenCount === 1 ? "session" : "sessions"}
+                    </strong>{" "}
+                    still need wrap-up (Mark Completed or Cancel).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateDateScope("past")}
+                  className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/30 text-[11px] uppercase tracking-wider font-semibold cursor-pointer transition-colors"
+                >
+                  Review Past ({overdueOpenCount})
+                </button>
+              </div>
+            )}
 
           {/* Archived Explainer Banner */}
           {statusFilter === "archived" && (
@@ -1462,22 +1625,60 @@ export default function BookingsEngine({
             })}
 
             {filteredBookings.length === 0 && (
-              <div className="text-center py-20 text-white/35 font-sans text-xs uppercase tracking-widest border border-dashed border-white/10 rounded-2xl flex flex-col gap-4 items-center">
+              <div className="text-center py-20 px-6 text-white/40 font-sans text-xs border border-dashed border-white/10 rounded-2xl flex flex-col gap-4 items-center">
                 <CalendarCheck size={32} className="text-white/20" />
-                <span>
+                <span className="uppercase tracking-widest">
                   {statusFilter === "archived"
                     ? "No bookings currently archived."
+                    : searchQuery.trim()
+                    ? `No results for "${searchQuery.trim()}" in this view.`
                     : hasSecondaryFilters
-                    ? "No bookings match your active search or filters."
-                    : "No active bookings matching this filter."}
+                    ? "No bookings match your active filters."
+                    : statusFilter === "all" && dateScope === "upcoming"
+                    ? "All caught up — no upcoming pending or confirmed sessions."
+                    : "No bookings in this tab yet."}
                 </span>
+
+                {/* Cross-tab search discovery links */}
+                {searchSuggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {searchSuggestions.map((sug) => (
+                      <button
+                        key={`${sug.targetStatus}-${sug.targetDateScope}`}
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(sug.targetStatus);
+                          setDateScope(sug.targetDateScope);
+                          setCurrentPage(1);
+                        }}
+                        className="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] uppercase tracking-wider font-semibold cursor-pointer transition-colors"
+                      >
+                        Found {sug.count} in {sug.label} → View
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick link to Completed history when All Active queue is clean */}
+                {!searchQuery.trim() &&
+                  statusFilter === "all" &&
+                  counts.completed > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updateStatusFilter("completed")}
+                      className="min-h-[38px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/75 hover:text-white border border-white/15 text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+                    >
+                      View Completed History ({counts.completed})
+                    </button>
+                  )}
+
                 {hasSecondaryFilters && (
                   <button
                     type="button"
                     onClick={clearSecondaryFilters}
-                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
                   >
-                    Reset Search & Filters
+                    Reset Search &amp; Filters
                   </button>
                 )}
               </div>
