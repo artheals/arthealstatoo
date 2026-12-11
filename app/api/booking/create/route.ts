@@ -13,6 +13,7 @@ import {
   generateStudioSlots,
   isSpecificArtistPreference,
   normalizeArtistKey,
+  isUnassignedTimeSlot,
   MAX_ADVANCE_BOOKING_DAYS,
   SAME_DAY_LEAD_MINUTES,
 } from "@/lib/slots";
@@ -95,11 +96,15 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!requestedDate || !DATE_REGEX.test(requestedDate) || !requestedTimeSlot) {
+    if (!requestedDate || !DATE_REGEX.test(requestedDate)) {
       return NextResponse.json(
-        { error: "Valid Date (YYYY-MM-DD) and Time Slot selection are required." },
+        { error: "Valid appointment date (YYYY-MM-DD) is required." },
         { status: 400 }
       );
+    }
+
+    if (!requestedTimeSlot) {
+      requestedTimeSlot = "Flexible (Studio Assigned)";
     }
 
     const today = getStudioDateString(0);
@@ -159,66 +164,70 @@ export async function POST(req: Request) {
       );
     }
 
-    const validSlots = generateStudioSlots({
-      openTime: settings?.open_time,
-      closeTime: settings?.close_time,
-      slotDuration: settings?.slot_duration,
-      bufferMinutes: settings?.buffer_minutes,
-    });
+    // Only enforce fixed clock-slot validation & chair capacity when an explicit time slot is requested.
+    // Standard online requests submit a date + time-of-day preference; the studio assigns the exact slot on approval.
+    if (!isUnassignedTimeSlot(requestedTimeSlot)) {
+      const validSlots = generateStudioSlots({
+        openTime: settings?.open_time,
+        closeTime: settings?.close_time,
+        slotDuration: settings?.slot_duration,
+        bufferMinutes: settings?.buffer_minutes,
+      });
 
-    const matchedSlot = validSlots.find((s) => s.label === requestedTimeSlot);
+      const matchedSlot = validSlots.find((s) => s.label === requestedTimeSlot);
 
-    if (validSlots.length > 0 && !matchedSlot) {
-      return NextResponse.json(
-        { error: "The selected time slot is not valid for this date. Please refresh slots." },
-        { status: 400 }
-      );
-    }
+      if (validSlots.length > 0 && !matchedSlot) {
+        return NextResponse.json(
+          { error: "The selected time slot is not valid for this date. Please refresh slots." },
+          { status: 400 }
+        );
+      }
 
-    // Enforce same-day cutoff (Asia/Kathmandu live time + 30-min prep lead buffer)
-    if (
-      requestedDate === today &&
-      matchedSlot &&
-      matchedSlot.startMinutes < getStudioCurrentMinutes() + SAME_DAY_LEAD_MINUTES
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "This time slot has already passed or starts within 30 minutes. Please pick a later slot or walk in directly.",
-        },
-        { status: 409 }
-      );
-    }
-
-    const activeSlotBookings = (existingRes.data || []).filter(
-      (b) => b.requested_time_slot === requestedTimeSlot
-    );
-
-    // Per-artist conflict guard (prevents double-booking the exact same artist)
-    if (isSpecificArtistPreference(artist)) {
-      const targetArtistKey = normalizeArtistKey(artist);
-      const artistConflict = activeSlotBookings.some(
-        (b) => normalizeArtistKey(b.preferred_artist) === targetArtistKey
-      );
-      if (artistConflict) {
+      // Enforce same-day cutoff (Asia/Kathmandu live time + 30-min prep lead buffer)
+      if (
+        requestedDate === today &&
+        matchedSlot &&
+        matchedSlot.startMinutes < getStudioCurrentMinutes() + SAME_DAY_LEAD_MINUTES
+      ) {
         return NextResponse.json(
           {
-            error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Resident Master.`,
+            error:
+              "This time slot has already passed or starts within 30 minutes. Please pick a later slot or walk in directly.",
           },
           { status: 409 }
         );
       }
-    }
 
-    const maxCapacity = Math.max(1, settings?.max_bookings_per_slot ?? 2);
-    if (activeSlotBookings.length >= maxCapacity) {
-      return NextResponse.json(
-        {
-          error:
-            "The selected time slot was just booked by another client. Please select another slot.",
-        },
-        { status: 409 }
+      const activeSlotBookings = (existingRes.data || []).filter(
+        (b) => b.requested_time_slot === requestedTimeSlot
       );
+
+      // Per-artist conflict guard (prevents double-booking the exact same artist)
+      if (isSpecificArtistPreference(artist)) {
+        const targetArtistKey = normalizeArtistKey(artist);
+        const artistConflict = activeSlotBookings.some(
+          (b) => normalizeArtistKey(b.preferred_artist) === targetArtistKey
+        );
+        if (artistConflict) {
+          return NextResponse.json(
+            {
+              error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Resident Master.`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+
+      const maxCapacity = Math.max(1, settings?.max_bookings_per_slot ?? 2);
+      if (activeSlotBookings.length >= maxCapacity) {
+        return NextResponse.json(
+          {
+            error:
+              "The selected time slot was just booked by another client. Please select another slot.",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // 3. Validate & upload optional reference image (magic-byte verified, blocks SVG/HTML)

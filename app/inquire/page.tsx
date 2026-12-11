@@ -18,10 +18,8 @@ import {
   Sparkles,
   MapPin,
   ExternalLink,
-  Calendar,
   Copy,
   Check,
-  Download,
 } from "lucide-react";
 import {
   getAllArtists,
@@ -33,7 +31,8 @@ import {
   getStudioDateString,
   formatDateLabel,
   MAX_ADVANCE_BOOKING_DAYS,
-  buildBookingCalendarData,
+  TIME_PREFERENCE_OPTIONS,
+  formatTimeSlotDisplay,
 } from "@/lib/slots";
 import {
   validateClientImageFile,
@@ -43,18 +42,6 @@ import {
 } from "@/lib/image-optimize";
 import StudioStatusBadge from "@/components/StudioStatusBadge";
 import StudioLocationMap, { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
-
-interface SlotItem {
-  id: string;
-  label: string;
-  startTime: string;
-  endTime: string;
-  available: boolean;
-  capacity: number;
-  bookedCount: number;
-  remainingChairs?: number;
-  unavailableReason?: "passed" | "artist_booked" | "studio_full" | null;
-}
 
 const SIZE_OPTIONS = [
   "Small (<10cm)",
@@ -93,16 +80,15 @@ function InquireBookingContent() {
   const [copiedRef, setCopiedRef] = useState(false);
 
   const [selectedDate, setSelectedDate] = useState<string>("");
-  const [selectedSlot, setSelectedSlot] = useState<string>("");
+  const [timePreference, setTimePreference] = useState<string>(TIME_PREFERENCE_OPTIONS[0].id);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [healthNotes, setHealthNotes] = useState("");
 
-  // Slots & Availability State
-  const [slotsLoading, setSlotsLoading] = useState(false);
-  const [availableSlots, setAvailableSlots] = useState<SlotItem[]>([]);
+  // Date Open / Closed Check State
+  const [dateChecking, setDateChecking] = useState(false);
   const [dayClosedReason, setDayClosedReason] = useState<string | null>(null);
 
   // Submission State
@@ -140,53 +126,42 @@ function InquireBookingContent() {
       .catch(() => {});
   }, [initialArtistParam]);
 
-  // Fetch artist-aware live slots whenever selectedDate OR selectedArtist changes
+  // Verify studio is open (not closed weekday / blocked holiday / temp closure) on selectedDate
   useEffect(() => {
     if (!selectedDate) {
-      setAvailableSlots([]);
       setDayClosedReason(null);
+      setDateChecking(false);
       return;
     }
 
     let active = true;
-    setSlotsLoading(true);
+    setDateChecking(true);
     setDayClosedReason(null);
 
     const params = new URLSearchParams({ date: selectedDate });
-    if (selectedArtist && selectedArtist !== "Any Resident") {
-      params.set("artist", selectedArtist);
-    }
-
     fetch(`/api/booking/available-slots?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;
         if (data.isClosed) {
-          setDayClosedReason(data.reason || "Studio is closed on this date");
-          setAvailableSlots([]);
-          setSelectedSlot("");
+          setDayClosedReason(data.reason || "Studio is closed on this date.");
         } else {
-          const nextSlots: SlotItem[] = data.slots || [];
-          setAvailableSlots(nextSlots);
-          // Preserve currently selected slot only if it remains open for this artist
-          setSelectedSlot((prev) =>
-            nextSlots.some((s) => s.label === prev && s.available) ? prev : ""
-          );
+          setDayClosedReason(null);
         }
       })
       .catch((err) => {
         if (!active) return;
-        console.error("Error fetching slots:", err);
-        setDayClosedReason("Unable to verify slots. Please try selecting another date.");
+        console.error("Error checking studio date:", err);
+        setDayClosedReason(null);
       })
       .finally(() => {
-        if (active) setSlotsLoading(false);
+        if (active) setDateChecking(false);
       });
 
     return () => {
       active = false;
     };
-  }, [selectedDate, selectedArtist]);
+  }, [selectedDate]);
 
   // Revoke object URL on unmount
   useEffect(() => {
@@ -271,8 +246,8 @@ function InquireBookingContent() {
       return;
     }
 
-    if (!selectedSlot) {
-      setValidationError("Please select an available session time slot.");
+    if (dayClosedReason) {
+      setValidationError(dayClosedReason);
       return;
     }
 
@@ -284,7 +259,7 @@ function InquireBookingContent() {
       fd.append("email", email.trim());
       fd.append("phone", phone.trim());
       fd.append("date", selectedDate);
-      fd.append("slot", selectedSlot);
+      fd.append("slot", timePreference);
       fd.append("artist", selectedArtist);
       fd.append("placement", placement.trim() || "Consult in Studio");
       fd.append("size", size.trim() || "Consult in Studio");
@@ -324,33 +299,6 @@ function InquireBookingContent() {
   const dayPlus2Str = getStudioDateString(2);
   const dayPlus3Str = getStudioDateString(3);
 
-  const calendarData = bookingResult
-    ? buildBookingCalendarData({
-        bookingRef: bookingResult.bookingRef,
-        date: selectedDate,
-        slotLabel: selectedSlot,
-        artist: selectedArtist,
-        studioName: siteSettings?.studioName || "Art Heals Tattoo Studio",
-        address: siteSettings?.address || "Thamel, Kathmandu, Nepal",
-        placement: placement || undefined,
-      })
-    : null;
-
-  const handleDownloadIcs = () => {
-    if (!calendarData) return;
-    const blob = new Blob([calendarData.icsContent], {
-      type: "text/calendar;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = calendarData.icsFilename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
   const handleCopyBookingRef = async () => {
     if (!bookingResult?.bookingRef) return;
     try {
@@ -375,7 +323,7 @@ function InquireBookingContent() {
   const studioMapsUrl = resolveStudioMapsUrl(siteSettings);
   const whatsappUrl = bookingResult
     ? `https://wa.me/${studioPhone.replace("+", "")}?text=${encodeURIComponent(
-        `Hello Art Heals Studio! I just submitted appointment request Ref: ${bookingResult.bookingRef} for ${name} on ${selectedDate} (${selectedSlot}). Looking forward to discussing the design!`
+        `Hello Art Heals Studio! I just submitted appointment request Ref: ${bookingResult.bookingRef} for ${name} on ${selectedDate} (${formatTimeSlotDisplay(timePreference)}). Looking forward to confirming the session time!`
       )}`
     : "";
 
@@ -439,9 +387,11 @@ function InquireBookingContent() {
                   })}
                 </span>
               </div>
-              <div className="flex justify-between py-2 border-b border-white/5">
-                <span className="text-white/40">Time Window</span>
-                <span className="text-white font-medium">{selectedSlot}</span>
+              <div className="flex justify-between py-2 border-b border-white/5 gap-4">
+                <span className="text-white/40">Time Preference</span>
+                <span className="text-white font-medium text-right">
+                  {formatTimeSlotDisplay(timePreference)}
+                </span>
               </div>
               {(placement || size) && (
                 <div className="flex justify-between py-2 border-b border-white/5 gap-4">
@@ -459,41 +409,18 @@ function InquireBookingContent() {
               </div>
             </div>
 
-            {/* Add to Calendar Actions (Reduces No-Shows) */}
-            {calendarData && (
-              <div className="w-full bg-white/[0.02] border border-white/10 p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white/80 shrink-0">
-                    <Calendar size={18} />
-                  </div>
-                  <div>
-                    <h4 className="font-serif text-base text-white">Save to Your Calendar</h4>
-                    <p className="text-white/45 text-[11px] font-light">
-                      Keep your Kathmandu session time &amp; Thamel studio address handy.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <a
-                    href={calendarData.googleCalendarUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 border border-white/20 hover:border-white bg-white/5 hover:bg-white/10 text-white px-4 py-2.5 min-h-[40px] rounded-full font-sans text-[10px] tracking-widest uppercase font-semibold transition-colors cursor-pointer"
-                  >
-                    <span>Google Calendar</span>
-                    <ExternalLink size={11} />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={handleDownloadIcs}
-                    className="inline-flex items-center gap-1.5 border border-white/20 hover:border-white bg-white/5 hover:bg-white/10 text-white px-4 py-2.5 min-h-[40px] rounded-full font-sans text-[10px] tracking-widest uppercase font-semibold transition-colors cursor-pointer"
-                  >
-                    <Download size={12} />
-                    <span>Apple / .ICS</span>
-                  </button>
-                </div>
+            {/* Next Step Clarification */}
+            <div className="w-full bg-white/[0.02] border border-white/10 p-5 rounded-2xl flex items-start gap-3.5 text-left">
+              <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5">
+                <Clock size={16} />
               </div>
-            )}
+              <div>
+                <h4 className="font-serif text-base text-white">Exact Time Assigned by Studio</h4>
+                <p className="text-white/55 text-xs font-light leading-relaxed mt-1">
+                  Because custom tattoo durations vary by size and detail, our artists review your request first and assign your exact session time. You&apos;ll receive your confirmation email (with a Google Calendar invite) within 24 hours.
+                </p>
+              </div>
+            </div>
 
             {/* Direct WhatsApp Follow-up CTA */}
             <div className="w-full bg-emerald-500/10 border border-emerald-500/20 p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
@@ -814,72 +741,70 @@ function InquireBookingContent() {
                   </div>
                 </div>
 
-                {/* Available Slots */}
-                <div className="flex flex-col gap-3 pt-2">
-                  <label className="font-sans text-[10px] tracking-widest uppercase text-white/40 flex items-center gap-2">
-                    <Clock size={12} />
-                    <span>Available Session Slots *</span>
-                  </label>
-
-                  {!selectedDate ? (
-                    <p className="text-xs text-white/30 italic py-2">
-                      Please pick an appointment date above to view open slots.
-                    </p>
-                  ) : slotsLoading ? (
-                    <div className="flex items-center gap-2.5 text-xs text-white/50 py-3">
-                      <RefreshCw size={14} className="animate-spin text-emerald-400" />
-                      <span>Checking studio availability...</span>
+                {/* Studio Open / Closed Status for Chosen Date */}
+                {selectedDate && (
+                  dateChecking ? (
+                    <div className="flex items-center gap-2.5 text-xs text-white/50">
+                      <RefreshCw size={13} className="animate-spin text-emerald-400" />
+                      <span>Checking studio schedule...</span>
                     </div>
                   ) : dayClosedReason ? (
-                    <div className="p-4 border border-amber-500/20 bg-amber-500/5 text-amber-300 rounded-xl text-xs flex items-center gap-2.5">
+                    <div className="p-4 border border-amber-500/25 bg-amber-500/10 text-amber-300 rounded-xl text-xs flex items-center gap-2.5">
                       <AlertCircle size={16} className="shrink-0" />
                       <span>{dayClosedReason}</span>
                     </div>
-                  ) : availableSlots.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {availableSlots.map((slot) => {
-                        const isSelected = selectedSlot === slot.label;
-                        return (
-                          <button
-                            key={slot.id}
-                            type="button"
-                            disabled={!slot.available}
-                            onClick={() => setSelectedSlot(slot.label)}
-                            className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
-                              !slot.available
-                                ? "opacity-30 border-white/5 bg-transparent cursor-not-allowed"
-                                : isSelected
-                                ? "bg-white text-black border-white font-semibold shadow-md"
-                                : "border-white/10 hover:border-white/30 bg-black/40 text-white/80"
+                  ) : (
+                    <div className="px-4 py-3 border border-emerald-500/20 bg-emerald-500/5 text-emerald-300 rounded-xl text-xs flex items-center gap-2.5">
+                      <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+                      <span>
+                        Studio open on{" "}
+                        <strong className="text-white font-semibold">
+                          {formatDateLabel(selectedDate, { weekday: "short", month: "short", day: "numeric" })}
+                        </strong>{" "}
+                        — exact session time will be assigned by our team when confirming.
+                      </span>
+                    </div>
+                  )
+                )}
+
+                {/* Optional Time-of-Day Preference (Studio Assigns Exact Slot on Approval) */}
+                <div className="flex flex-col gap-2.5 pt-2 border-t border-white/5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-sans text-[10px] tracking-widest uppercase text-white/40 flex items-center gap-2">
+                      <Clock size={12} />
+                      <span>Preferred Time of Day (Optional)</span>
+                    </label>
+                    <span className="text-[10px] text-white/35">
+                      Exact slot confirmed by studio
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {TIME_PREFERENCE_OPTIONS.map((opt) => {
+                      const isSelected = timePreference === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTimePreference(opt.id)}
+                          className={`p-3 min-h-[52px] rounded-xl border text-left transition-colors cursor-pointer flex flex-col justify-center ${
+                            isSelected
+                              ? "bg-white text-black border-white shadow-md"
+                              : "border-white/10 hover:border-white/30 bg-black/40 text-white/80"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">{opt.label}</span>
+                          <span
+                            className={`text-[10px] mt-0.5 ${
+                              isSelected ? "text-black/65" : "text-white/40"
                             }`}
                           >
-                            <span className="text-xs font-mono">{slot.label}</span>
-                            {slot.available ? (
-                              <span
-                                className={`text-[10px] uppercase font-bold tracking-wider ${
-                                  isSelected ? "text-emerald-700" : "text-emerald-400"
-                                }`}
-                              >
-                                Open
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-white/40 uppercase">
-                                {slot.unavailableReason === "passed"
-                                  ? "Passed"
-                                  : slot.unavailableReason === "artist_booked"
-                                  ? "Artist Booked"
-                                  : "Studio Full"}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-amber-300/80">
-                      No slots available for this date. Please pick an alternative date.
-                    </p>
-                  )}
+                            {opt.sublabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

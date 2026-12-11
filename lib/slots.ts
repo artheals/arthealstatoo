@@ -9,6 +9,39 @@ export const STUDIO_UTC_OFFSET_MINUTES = 5 * 60 + 45; // UTC+05:45 (Nepal Standa
 export const MAX_ADVANCE_BOOKING_DAYS = 90;
 export const SAME_DAY_LEAD_MINUTES = 30;
 
+export const TIME_PREFERENCE_OPTIONS = [
+  { id: "Flexible (Studio Assigned)", label: "Any Time", sublabel: "Fastest confirmation" },
+  { id: "Preferred: Morning", label: "Morning", sublabel: "10 AM – 1 PM" },
+  { id: "Preferred: Afternoon", label: "Afternoon", sublabel: "1 PM – 5 PM" },
+  { id: "Preferred: Evening", label: "Evening", sublabel: "5 PM – 8 PM" },
+] as const;
+
+export function isUnassignedTimeSlot(slot?: string | null): boolean {
+  if (!slot) return true;
+  const norm = slot.trim().toLowerCase();
+  if (!norm) return true;
+  return (
+    norm.startsWith("preferred:") ||
+    norm.startsWith("flexible") ||
+    norm.includes("to be confirmed") ||
+    norm.includes("studio assigned")
+  );
+}
+
+export function formatTimeSlotDisplay(slot?: string | null): string {
+  if (!slot || !slot.trim()) return "To be assigned by studio";
+  const raw = slot.trim();
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("flexible") || lower.includes("studio assigned") || lower.includes("to be confirmed")) {
+    return "Any Time (Studio will assign exact time)";
+  }
+  if (lower.startsWith("preferred:")) {
+    const windowLabel = raw.replace(/^preferred:\s*/i, "").trim();
+    return `${windowLabel} (Exact time confirmed by studio)`;
+  }
+  return raw;
+}
+
 export interface StudioSlotConfig {
   openTime?: string | null;
   closeTime?: string | null;

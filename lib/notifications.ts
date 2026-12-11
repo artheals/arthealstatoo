@@ -10,6 +10,8 @@ import {
   buildBookingCalendarData,
   formatDateLabel,
   isSpecificArtistPreference,
+  isUnassignedTimeSlot,
+  formatTimeSlotDisplay,
   STUDIO_TIMEZONE,
 } from "@/lib/slots";
 
@@ -112,6 +114,13 @@ function formatArtistForTable(artist?: string): string {
     return artist.trim();
   }
   return "Resident Artist (Studio Assigned)";
+}
+
+function formatEmailTimeWindow(slot?: string): string {
+  if (isUnassignedTimeSlot(slot)) {
+    return formatTimeSlotDisplay(slot);
+  }
+  return `${(slot || "").trim()} (Nepal Time)`;
 }
 
 function renderSummaryRows(rows: Array<{ label: string; value: string; highlight?: string }>): string {
@@ -231,12 +240,16 @@ export function generateRequestReceivedEmail(
   const shortDate = formatShortDate(data.requestedDate);
   const artistDisplay = formatArtistForTable(data.preferredArtist);
 
+  const timeWindowDisplay = formatEmailTimeWindow(data.requestedTimeSlot);
+  const unassigned = isUnassignedTimeSlot(data.requestedTimeSlot);
   const subject = `Booking Request Received (${ref}) — ${studio.name}`;
-  const preheader = `We received your request for ${shortDate} (${data.requestedTimeSlot}). Our team will confirm within 24 hours.`;
+  const preheader = unassigned
+    ? `We received your appointment request for ${shortDate}. Our studio will assign your exact time within 24 hours.`
+    : `We received your request for ${shortDate} (${data.requestedTimeSlot}). Our team will confirm within 24 hours.`;
 
   const summaryRows = renderSummaryRows([
     { label: "Preferred Date", value: fullDate },
-    { label: "Time Window", value: `${data.requestedTimeSlot} (Nepal Time)` },
+    { label: unassigned ? "Time Preference" : "Time Window", value: timeWindowDisplay },
     { label: "Artist", value: artistDisplay },
     { label: "Placement", value: data.placement?.trim() || "To be discussed" },
     { label: "Estimated Size", value: data.size?.trim() || "Consult in studio" },
@@ -247,7 +260,7 @@ export function generateRequestReceivedEmail(
       Hello ${escapeHtml(data.clientName)},
     </p>
     <p style="margin:0 0 22px 0;font-size:14px;line-height:1.7;color:#d4d4d8;">
-      Thank you for reaching out to ${escapeHtml(studio.name)}. We have received your appointment request and our resident team is reviewing your concept alongside our studio schedule.
+      Thank you for reaching out to ${escapeHtml(studio.name)}. We have received your appointment request and our resident team is reviewing your concept to allocate the right session length.
     </p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:12px;padding:8px 20px;margin-bottom:22px;">
       ${summaryRows}
@@ -255,7 +268,7 @@ export function generateRequestReceivedEmail(
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#1a1712;border:1px solid #3f3524;border-left:3px solid #c5a059;border-radius:8px;">
       <tr>
         <td style="padding:14px 18px;font-size:13px;line-height:1.65;color:#d4d4d8;">
-          <strong style="color:#ffffff;">What Happens Next:</strong> You will receive a confirmation via email and WhatsApp within 24 hours once our studio finalizes your time slot. Need to share extra references or adjust your timing? Simply reply directly to this email.
+          <strong style="color:#ffffff;">What Happens Next:</strong> Our studio will assign your exact session time and send your confirmation (with a Google Calendar invite) via email and WhatsApp within 24 hours. Need to share extra references or adjust your date? Simply reply directly to this email.
         </td>
       </tr>
     </table>
@@ -284,12 +297,12 @@ export function generateRequestReceivedEmail(
     `Thank you for reaching out to ${studio.name}. We have received your appointment request and our resident team is reviewing your concept alongside our studio schedule.`,
     "",
     `Preferred Date: ${fullDate}`,
-    `Time Window: ${data.requestedTimeSlot} (Nepal Time)`,
+    `${unassigned ? "Time Preference" : "Time Window"}: ${timeWindowDisplay}`,
     `Artist: ${artistDisplay}`,
     `Placement: ${data.placement?.trim() || "To be discussed"}`,
     `Estimated Size: ${data.size?.trim() || "Consult in studio"}`,
     "",
-    "What Happens Next: You will receive a confirmation via email and WhatsApp within 24 hours once our studio finalizes your slot. Reply directly to this email if you need to adjust anything.",
+    "What Happens Next: Our studio will assign your exact session time and send your confirmation (with a Google Calendar invite) via email and WhatsApp within 24 hours. Reply directly to this email if you need to adjust anything.",
     "",
     `${studio.name} — ${studio.address}`,
     SITE_URL,
@@ -666,13 +679,14 @@ ${studio.name}`;
   }
 
   // "received"
+  const receivedTimeLabel = formatTimeSlotDisplay(data.requestedTimeSlot);
   return `*${studio.name.toUpperCase()}* — Request Received
 Reference: ${data.bookingRef || "Pending"}
 
 Hello ${data.clientName},
-We have received your tattoo booking request for ${fullDate} (${data.requestedTimeSlot}).
+We have received your tattoo booking request for ${fullDate} (${receivedTimeLabel}).
 
-Our resident artists are reviewing your concept and will confirm availability within 24 hours.
+Our resident artists are reviewing your concept and will assign your exact session time and confirm within 24 hours.
 
 ${studio.name} — Kathmandu`;
 }
@@ -838,18 +852,22 @@ export function generateStudioNewBookingAlertEmail(
   const shortDate = formatShortDate(data.requestedDate);
   const artistDisplay = formatArtistForTable(data.preferredArtist);
 
+  const timeDisplay = formatEmailTimeWindow(data.requestedTimeSlot);
+  const unassigned = isUnassignedTimeSlot(data.requestedTimeSlot);
   const subject = `New Booking Request (${ref}) — ${data.clientName} · ${shortDate}`;
-  const preheader = `${data.clientName} requested ${shortDate} (${data.requestedTimeSlot}) with ${artistDisplay}.`;
+  const preheader = unassigned
+    ? `${data.clientName} requested ${shortDate} (${formatTimeSlotDisplay(data.requestedTimeSlot)}) — assign a time slot in Admin.`
+    : `${data.clientName} requested ${shortDate} (${data.requestedTimeSlot}) with ${artistDisplay}.`;
 
   const clientWaLink = createWhatsAppWebLink(
     data.clientPhone,
-    `Hello ${data.clientName}, thank you for requesting a session (${ref}) at ${studio.name} for ${shortDate} (${data.requestedTimeSlot}).`
+    `Hello ${data.clientName}, thank you for requesting a session (${ref}) at ${studio.name} for ${shortDate}.`
   );
 
   const summaryRows = renderSummaryRows([
     { label: "Client Name", value: data.clientName },
     { label: "Requested Date", value: fullDate, highlight: "#34d399" },
-    { label: "Time Window", value: `${data.requestedTimeSlot} (Nepal Time)` },
+    { label: unassigned ? "Time Preference" : "Time Window", value: timeDisplay },
     { label: "Requested Artist", value: artistDisplay },
     { label: "Placement", value: data.placement?.trim() || "Consult in studio" },
     { label: "Estimated Size", value: data.size?.trim() || "Consult in studio" },
@@ -929,7 +947,7 @@ export function generateStudioNewBookingAlertEmail(
     "",
     `Client: ${data.clientName}`,
     `Date: ${fullDate}`,
-    `Time: ${data.requestedTimeSlot} (Nepal Time)`,
+    `${unassigned ? "Time Preference" : "Time"}: ${timeDisplay}`,
     `Artist: ${artistDisplay}`,
     `Placement: ${data.placement?.trim() || "Consult"} | Size: ${data.size?.trim() || "Consult"}`,
     `Email: ${data.clientEmail?.trim() || "Not provided"}`,

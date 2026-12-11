@@ -611,6 +611,32 @@ export async function POST(req: Request) {
 
     if (status === "confirmed") {
       patchData.confirmed_at = new Date().toISOString();
+
+      // Support atomic schedule assignment when confirming (Date, Time Slot, Artist, Admin Notes)
+      const assignedDate =
+        typeof body.requestedDate === "string" && DATE_REGEX.test(body.requestedDate.trim())
+          ? body.requestedDate.trim()
+          : booking.requested_date;
+      const assignedSlot =
+        typeof body.requestedTimeSlot === "string" && body.requestedTimeSlot.trim()
+          ? body.requestedTimeSlot.trim()
+          : booking.requested_time_slot;
+      const assignedArtist =
+        typeof body.preferredArtist === "string" && body.preferredArtist.trim()
+          ? body.preferredArtist.trim()
+          : booking.preferred_artist || undefined;
+      const assignedNotes =
+        typeof body.adminNotes === "string" ? body.adminNotes.trim() : undefined;
+
+      patchData.requested_date = assignedDate;
+      patchData.requested_time_slot = assignedSlot;
+      if (assignedArtist) {
+        patchData.preferred_artist = assignedArtist;
+      }
+      if (assignedNotes !== undefined) {
+        patchData.admin_notes = assignedNotes;
+      }
+
       notifResult = await dispatchNotification(
         "confirmed",
         {
@@ -618,9 +644,9 @@ export async function POST(req: Request) {
           clientName: booking.client_name,
           clientEmail: booking.client_email || undefined,
           clientPhone: booking.client_phone || undefined,
-          requestedDate: booking.requested_date,
-          requestedTimeSlot: booking.requested_time_slot,
-          preferredArtist: booking.preferred_artist || undefined,
+          requestedDate: assignedDate,
+          requestedTimeSlot: assignedSlot,
+          preferredArtist: assignedArtist,
           placement: booking.placement || undefined,
           size: booking.size || undefined,
           concept: booking.concept || undefined,

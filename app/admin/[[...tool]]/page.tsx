@@ -70,6 +70,9 @@ import EditStaffModal from "@/components/ui/EditStaffModal";
 import NotificationPreviewModal from "@/components/ui/NotificationPreviewModal";
 import ManualBookingModal from "@/components/ui/ManualBookingModal";
 import EditBookingModal from "@/components/ui/EditBookingModal";
+import ConfirmBookingModal, {
+  type ConfirmBookingSchedulePayload,
+} from "@/components/ui/ConfirmBookingModal";
 import { generateStudioSlots } from "@/lib/slots";
 import { extractHealingParagraphs } from "@/lib/healing-content";
 import {
@@ -173,6 +176,7 @@ export default function CustomAdminDashboard() {
   } | null>(null);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [isEditBookingOpen, setIsEditBookingOpen] = useState(false);
+  const [confirmingBooking, setConfirmingBooking] = useState<Booking | null>(null);
   const [previewBooking, setPreviewBooking] = useState<Booking | null>(null);
   const [newBlockedDateInput, setNewBlockedDateInput] = useState("");
   const [isUpdatingBooking, setIsUpdatingBooking] = useState<string | null>(null);
@@ -1162,6 +1166,71 @@ export default function CustomAdminDashboard() {
       }
     } catch {
       showToast("Network error updating booking");
+    } finally {
+      setIsUpdatingBooking(null);
+    }
+  };
+
+  const handleConfirmBookingWithSchedule = async (
+    payload: ConfirmBookingSchedulePayload
+  ) => {
+    setIsUpdatingBooking(payload.id);
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: payload.id,
+          status: "confirmed",
+          requestedDate: payload.requestedDate,
+          requestedTimeSlot: payload.requestedTimeSlot,
+          preferredArtist: payload.preferredArtist,
+          adminNotes: payload.adminNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to confirm booking");
+      }
+
+      const syncedBooking: Booking | undefined = data.booking;
+      setBookings((prev) =>
+        prev.map((b) =>
+          b._id === payload.id
+            ? syncedBooking
+              ? { ...b, ...syncedBooking }
+              : {
+                  ...b,
+                  status: "confirmed",
+                  requestedDate: payload.requestedDate,
+                  requestedTimeSlot: payload.requestedTimeSlot,
+                  preferredArtist: payload.preferredArtist,
+                  adminNotes: payload.adminNotes,
+                }
+            : b
+        )
+      );
+
+      const liveSent = Boolean(data.notification?.deliveredLive);
+      showToast(
+        liveSent
+          ? `Confirmed (${payload.requestedTimeSlot}) — Confirmation email sent!`
+          : `Confirmed for ${payload.requestedTimeSlot}!`
+      );
+      if (currentUserRoleRef.current !== "artist") {
+        loadAnalytics();
+      }
+
+      const target = syncedBooking || bookings.find((b) => b._id === payload.id);
+      if (target) {
+        setPreviewBooking({
+          ...target,
+          status: "confirmed",
+          requestedDate: payload.requestedDate,
+          requestedTimeSlot: payload.requestedTimeSlot,
+          preferredArtist: payload.preferredArtist,
+        });
+      }
     } finally {
       setIsUpdatingBooking(null);
     }
@@ -3576,6 +3645,7 @@ export default function CustomAdminDashboard() {
               isUpdatingBooking={isUpdatingBooking}
               onOpenManualBooking={openManualBooking}
               onUpdateStatus={handleUpdateBookingStatus}
+              onRequestConfirm={setConfirmingBooking}
               onEditBooking={(b) => {
                 setEditingBooking(b);
                 setIsEditBookingOpen(true);
@@ -3679,6 +3749,18 @@ export default function CustomAdminDashboard() {
         existingBookings={bookings}
         maxBookingsPerSlot={settings.maxBookingsPerSlot}
         currentUser={currentUser}
+      />
+
+      {/* Assign Time Slot & Confirm Booking Modal */}
+      <ConfirmBookingModal
+        isOpen={!!confirmingBooking}
+        booking={confirmingBooking}
+        onClose={() => setConfirmingBooking(null)}
+        onConfirm={handleConfirmBookingWithSchedule}
+        slotOptions={studioSlotOptions}
+        artists={artists.map((a) => ({ id: a._id, name: a.name }))}
+        existingBookings={bookings}
+        maxBookingsPerSlot={settings.maxBookingsPerSlot}
       />
 
       {/* Edit Booking Details Modal */}

@@ -43,6 +43,8 @@ import {
   normalizeArtistKey,
   isSpecificArtistPreference,
   parseSlotRangeMinutes,
+  isUnassignedTimeSlot,
+  formatTimeSlotDisplay,
 } from "@/lib/slots";
 import {
   createWhatsAppWebLink,
@@ -78,6 +80,7 @@ interface BookingsEngineProps {
   isUpdatingBooking: string | null;
   onOpenManualBooking: (prefill?: { date?: string; slot?: string }) => void;
   onUpdateStatus: (id: string, status: Booking["status"]) => void;
+  onRequestConfirm: (booking: Booking) => void;
   onEditBooking: (booking: Booking) => void;
   onPreviewBooking: (booking: Booking) => void;
   onArchiveBooking: (id: string) => void;
@@ -126,6 +129,7 @@ export default function BookingsEngine({
   isUpdatingBooking,
   onOpenManualBooking,
   onUpdateStatus,
+  onRequestConfirm,
   onEditBooking,
   onPreviewBooking,
   onArchiveBooking,
@@ -455,11 +459,14 @@ export default function BookingsEngine({
     const presetLabels = new Set(generatedSlots.map((s) => s.label));
 
     const bySlot: Record<string, Booking[]> = {};
+    const unassignedRequests: Booking[] = [];
     const customOrWalkIn: Booking[] = [];
 
     for (const b of dayActive) {
       const slot = (b.requestedTimeSlot || "").trim();
-      if (presetLabels.has(slot)) {
+      if (isUnassignedTimeSlot(slot)) {
+        unassignedRequests.push(b);
+      } else if (presetLabels.has(slot)) {
         if (!bySlot[slot]) bySlot[slot] = [];
         bySlot[slot].push(b);
       } else {
@@ -475,6 +482,7 @@ export default function BookingsEngine({
       pendingCount,
       confirmedCount,
       bySlot,
+      unassignedRequests,
       customOrWalkIn,
       dayCancelled,
     };
@@ -664,6 +672,90 @@ export default function BookingsEngine({
             </div>
           )}
 
+          {/* Unassigned Online Requests Needing Studio Time Assignment */}
+          {dayScheduleData.unassignedRequests.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.05] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-500/20">
+                <div className="flex items-center gap-2 text-amber-300 font-mono text-xs uppercase tracking-wider font-bold">
+                  <Clock size={15} />
+                  <span>
+                    Needs Time Assignment ({dayScheduleData.unassignedRequests.length})
+                  </span>
+                </div>
+                <span className="text-[11px] text-amber-200/70">
+                  Assign an exact studio slot to lock a chair and notify the client.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {dayScheduleData.unassignedRequests.map((b) => {
+                  const waLink = buildBookingWhatsAppLink(b);
+                  return (
+                    <div
+                      key={b._id}
+                      className="bg-black/65 border border-white/10 rounded-xl p-4 flex flex-col gap-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-serif text-lg text-white truncate">
+                              {b.clientName}
+                            </span>
+                            {b.bookingRef && (
+                              <span className="font-mono text-[10px] text-white/50 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                                {b.bookingRef}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-amber-300 mt-1">
+                            {formatTimeSlotDisplay(b.requestedTimeSlot)}
+                          </div>
+                          <div className="text-xs text-white/55 mt-0.5">
+                            {b.preferredArtist || "Any Resident"}
+                            {b.placement ? ` • ${b.placement}` : ""}
+                            {b.size && b.size !== "Consult in Studio" ? ` • ${b.size}` : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                        {!isArtist && (
+                          <button
+                            type="button"
+                            onClick={() => onRequestConfirm(b)}
+                            className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <CheckCircle2 size={12} />
+                            <span>Assign Slot &amp; Confirm</span>
+                          </button>
+                        )}
+                        {waLink && (
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/75 border border-white/15 text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <MessageSquare size={12} />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onEditBooking(b)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/75 hover:text-white border border-white/10 text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                        >
+                          <Edit3 size={12} />
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Slot-by-Slot Chair Rows */}
           <div className="grid grid-cols-1 gap-4">
             {generatedSlots.map((slot) => {
@@ -779,7 +871,7 @@ export default function BookingsEngine({
                                 <button
                                   type="button"
                                   disabled={isUpdatingBooking === b._id}
-                                  onClick={() => onUpdateStatus(b._id, "confirmed")}
+                                  onClick={() => onRequestConfirm(b)}
                                   className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
                                 >
                                   {isUpdatingBooking === b._id ? (
@@ -1243,11 +1335,24 @@ export default function BookingsEngine({
                     </div>
                     <div>
                       <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
-                        Time Slot
+                        {isUnassignedTimeSlot(b.requestedTimeSlot) ? "Time Preference" : "Time Slot"}
                       </span>
-                      <span className="text-white font-medium text-sm flex items-center gap-1.5">
-                        <Clock size={14} className="text-white/60 shrink-0" />
-                        <span>{b.requestedTimeSlot}</span>
+                      <span
+                        className={`font-medium text-sm flex items-center gap-1.5 ${
+                          isUnassignedTimeSlot(b.requestedTimeSlot)
+                            ? "text-amber-300"
+                            : "text-white"
+                        }`}
+                      >
+                        <Clock
+                          size={14}
+                          className={
+                            isUnassignedTimeSlot(b.requestedTimeSlot)
+                              ? "text-amber-400 shrink-0"
+                              : "text-white/60 shrink-0"
+                          }
+                        />
+                        <span>{formatTimeSlotDisplay(b.requestedTimeSlot)}</span>
                       </span>
                     </div>
                     <div>
@@ -1486,7 +1591,7 @@ export default function BookingsEngine({
                                 <button
                                   type="button"
                                   disabled={isUpdatingBooking === b._id}
-                                  onClick={() => onUpdateStatus(b._id, "confirmed")}
+                                  onClick={() => onRequestConfirm(b)}
                                   className="min-h-[40px] bg-emerald-500 hover:bg-emerald-400 text-black px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 shadow-md"
                                 >
                                   {isUpdatingBooking === b._id ? (
@@ -1494,7 +1599,11 @@ export default function BookingsEngine({
                                   ) : (
                                     <CheckCircle2 size={14} />
                                   )}
-                                  <span>Approve & Confirm</span>
+                                  <span>
+                                    {isUnassignedTimeSlot(b.requestedTimeSlot)
+                                      ? "Assign Time & Confirm"
+                                      : "Approve & Confirm"}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"
