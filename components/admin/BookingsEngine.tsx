@@ -56,6 +56,7 @@ import {
   type StudioInfo,
 } from "@/lib/notifications";
 import CustomSelect from "@/components/ui/CustomSelect";
+import AdminPaginationBar from "@/components/admin/AdminPaginationBar";
 
 export interface BookingsEngineSettings {
   studioName: string;
@@ -93,29 +94,6 @@ interface BookingsEngineProps {
 }
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
-
-type PaginationToken = number | "ellipsis-left" | "ellipsis-right";
-
-function getPaginationTokens(current: number, total: number): PaginationToken[] {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  const tokens: PaginationToken[] = [1];
-  const windowStart = Math.max(2, current - 1);
-  const windowEnd = Math.min(total - 1, current + 1);
-
-  if (windowStart > 2) {
-    tokens.push("ellipsis-left");
-  }
-  for (let p = windowStart; p <= windowEnd; p++) {
-    tokens.push(p);
-  }
-  if (windowEnd < total - 1) {
-    tokens.push("ellipsis-right");
-  }
-  tokens.push(total);
-  return tokens;
-}
 
 type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
 type DateScope = "upcoming" | "today" | "past" | "all";
@@ -453,10 +431,6 @@ export default function BookingsEngine({
     const start = (safePage - 1) * pageSize;
     return filteredBookings.slice(start, start + pageSize);
   }, [filteredBookings, safePage, pageSize]);
-  const paginationTokens = useMemo(
-    () => getPaginationTokens(safePage, totalPages),
-    [safePage, totalPages]
-  );
 
   const hasSecondaryFilters =
     walkInsOnly ||
@@ -1801,102 +1775,17 @@ export default function BookingsEngine({
           </div>
 
           {/* Footer Bar: Count, Per-Page Switcher & Compact Ellipsis Pagination */}
-          {filteredBookings.length > 0 && (
-            <nav
-              aria-label="Bookings pagination"
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5 border-t border-white/10"
-            >
-              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-                <span className="text-xs font-mono text-white/55">
-                  Showing{" "}
-                  <strong className="text-white/90">
-                    {(safePage - 1) * pageSize + 1}–
-                    {Math.min(safePage * pageSize, filteredBookings.length)}
-                  </strong>{" "}
-                  of <strong className="text-white/90">{filteredBookings.length}</strong>{" "}
-                  booking{filteredBookings.length === 1 ? "" : "s"}
-                </span>
-
-                <div
-                  role="group"
-                  aria-label="Bookings per page"
-                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-black/50 border border-white/10"
-                >
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 px-2">
-                    Show
-                  </span>
-                  {PAGE_SIZE_OPTIONS.map((sizeOpt) => {
-                    const active = pageSize === sizeOpt;
-                    return (
-                      <button
-                        key={sizeOpt}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => updatePageSize(sizeOpt)}
-                        className={`min-h-[34px] min-w-[36px] px-2.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
-                          active
-                            ? "bg-white text-black font-bold"
-                            : "text-white/60 hover:text-white hover:bg-white/10"
-                        }`}
-                      >
-                        {sizeOpt}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {totalPages > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => goToPage(Math.max(1, safePage - 1))}
-                    className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <ChevronLeft size={14} />
-                    <span>Prev</span>
-                  </button>
-
-                  {paginationTokens.map((token) =>
-                    typeof token === "number" ? (
-                      <button
-                        key={token}
-                        type="button"
-                        aria-current={safePage === token ? "page" : undefined}
-                        onClick={() => goToPage(token)}
-                        className={`min-h-[40px] min-w-[40px] px-3 rounded-xl text-xs font-mono font-semibold border transition-colors cursor-pointer ${
-                          safePage === token
-                            ? "bg-white text-black border-white"
-                            : "bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10"
-                        }`}
-                      >
-                        {token}
-                      </button>
-                    ) : (
-                      <span
-                        key={token}
-                        aria-hidden="true"
-                        className="min-h-[40px] min-w-[32px] flex items-center justify-center text-xs font-mono text-white/40 select-none"
-                      >
-                        &hellip;
-                      </span>
-                    )
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => goToPage(Math.min(totalPages, safePage + 1))}
-                    className="min-h-[40px] px-3 rounded-xl border border-white/15 text-xs uppercase tracking-wider text-white/75 hover:text-white hover:bg-white/5 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <span>Next</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              )}
-            </nav>
-          )}
+          <AdminPaginationBar
+            totalItems={filteredBookings.length}
+            currentPage={safePage}
+            pageSize={pageSize}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            singularLabel="booking"
+            pluralLabel="bookings"
+            ariaLabel="Bookings pagination"
+            onPageChange={goToPage}
+            onPageSizeChange={updatePageSize}
+          />
         </div>
       )}
     </motion.div>

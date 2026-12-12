@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -25,6 +25,9 @@ import {
 } from "@/lib/supabase/queries";
 import EditArtworkModal from "@/components/ui/EditArtworkModal";
 import CustomSelect from "@/components/ui/CustomSelect";
+import AdminPaginationBar from "@/components/admin/AdminPaginationBar";
+
+const PORTFOLIO_PAGE_SIZE_OPTIONS = [12, 24, 48] as const;
 
 interface PortfolioManagerProps {
   artworks: Artwork[];
@@ -59,6 +62,40 @@ export default function PortfolioManager({
   const [artistFilter, setArtistFilter] = useState("all");
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(12);
+  const portfolioTopRef = useRef<HTMLDivElement | null>(null);
+
+  const updateStyleFilter = (val: string) => {
+    setStyleFilter(val);
+    setCurrentPage(1);
+  };
+  const updateArtistFilter = (val: string) => {
+    setArtistFilter(val);
+    setCurrentPage(1);
+  };
+  const toggleFeaturedOnly = () => {
+    setFeaturedOnly((v) => !v);
+    setCurrentPage(1);
+  };
+  const updateSearchQuery = (val: string) => {
+    setSearchQuery(val);
+    setCurrentPage(1);
+  };
+  const goToPage = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (typeof window !== "undefined" && portfolioTopRef.current) {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      portfolioTopRef.current.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  };
+  const updatePageSize = (nextSize: number) => {
+    setPageSize(nextSize);
+    setCurrentPage(1);
+  };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingArtwork, setEditingArtwork] = useState<Artwork | null>(null);
@@ -106,6 +143,13 @@ export default function PortfolioManager({
       return true;
     });
   }, [artworks, featuredOnly, styleFilter, artistFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredArtworks.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedArtworks = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredArtworks.slice(start, start + pageSize);
+  }, [filteredArtworks, safePage, pageSize]);
 
   const handleAddCategory = async () => {
     const name = newCatInput.trim();
@@ -349,7 +393,7 @@ export default function PortfolioManager({
       </div>
 
       {/* Filter & Search Bar for Published Artworks */}
-      <div className="flex flex-col gap-5">
+      <div ref={portfolioTopRef} className="flex flex-col gap-5 scroll-mt-24">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <h3 className="font-serif text-2xl text-white">
@@ -366,7 +410,7 @@ export default function PortfolioManager({
                 type="text"
                 placeholder="Search title, style, artist..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => updateSearchQuery(e.target.value)}
                 className="bg-black/60 border border-white/15 rounded-xl pl-9 pr-3.5 py-2 text-xs font-sans text-white placeholder:text-white/35 outline-none focus:border-white/40 w-52"
               />
             </div>
@@ -377,7 +421,7 @@ export default function PortfolioManager({
                 compact
                 ariaLabel="Filter portfolio by style"
                 value={styleFilter}
-                onChange={setStyleFilter}
+                onChange={updateStyleFilter}
                 options={[
                   { value: "all", label: "All Styles" },
                   ...categories.map((c) => ({ value: c, label: c })),
@@ -391,7 +435,7 @@ export default function PortfolioManager({
                 compact
                 ariaLabel="Filter portfolio by artist"
                 value={artistFilter}
-                onChange={setArtistFilter}
+                onChange={updateArtistFilter}
                 options={[
                   { value: "all", label: "All Artists" },
                   ...artists.map((a) => ({ value: a._id, label: a.name })),
@@ -403,7 +447,7 @@ export default function PortfolioManager({
             {/* Featured Only Toggle */}
             <button
               type="button"
-              onClick={() => setFeaturedOnly((v) => !v)}
+              onClick={toggleFeaturedOnly}
               className={`px-3.5 py-2 rounded-xl text-xs font-sans uppercase tracking-wider border transition-colors flex items-center gap-1.5 cursor-pointer ${
                 featuredOnly
                   ? "bg-[#C5A059] text-black border-[#C5A059] font-bold"
@@ -454,6 +498,7 @@ export default function PortfolioManager({
                   setArtistFilter("all");
                   setFeaturedOnly(false);
                   setSearchQuery("");
+                  setCurrentPage(1);
                 }}
                 className="text-xs font-sans uppercase tracking-widest text-[#C5A059] hover:text-white underline cursor-pointer"
               >
@@ -462,8 +507,9 @@ export default function PortfolioManager({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {filteredArtworks.map((item) => {
+          <div className="flex flex-col gap-6">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-6">
+              {paginatedArtworks.map((item) => {
               const imgSrc = imageUrl(item.image_url || item.image, 600);
               const isToggling = togglingId === item._id;
 
@@ -553,6 +599,19 @@ export default function PortfolioManager({
                 </div>
               );
             })}
+            </div>
+
+            <AdminPaginationBar
+              totalItems={filteredArtworks.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              pageSizeOptions={PORTFOLIO_PAGE_SIZE_OPTIONS}
+              singularLabel="artwork"
+              pluralLabel="artworks"
+              ariaLabel="Portfolio pagination"
+              onPageChange={goToPage}
+              onPageSizeChange={updatePageSize}
+            />
           </div>
         )}
       </div>
