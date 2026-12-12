@@ -259,33 +259,33 @@ export default function GalleryClient({
     normalizedQuery.length > 0;
 
   return (
-    <div className="flex flex-col gap-10 pt-28 md:pt-36 pb-24">
+    <div className="flex flex-col gap-7 md:gap-10 pt-24 md:pt-36 pb-20 md:pb-24">
       {/* Editorial Gallery Header (Matches /artists & /healing-projects) */}
-      <section className="max-w-screen-xl mx-auto px-6 text-center flex flex-col gap-5">
+      <section className="max-w-screen-xl mx-auto px-4 sm:px-6 text-center flex flex-col gap-4 md:gap-5">
         <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-white/45">
           Portfolio Archive
         </span>
-        <h1 className="text-5xl md:text-7xl font-serif text-white leading-tight">
+        <h1 className="text-4xl sm:text-5xl md:text-7xl font-serif text-white leading-tight">
           The <span className="italic">Gallery.</span>
           <span className="sr-only">Art Heals Tattoo Gallery &amp; Portfolio</span>
         </h1>
-        <p className="text-white/55 font-sans text-base md:text-lg font-light leading-relaxed max-w-2xl mx-auto">
-          Bespoke pieces crafted at Art Heals Kathmandu. Browse by style, artist, or search and tap any tattoo for full resolution.
+        <p className="text-white/55 font-sans text-sm sm:text-base md:text-lg font-light leading-relaxed max-w-2xl mx-auto">
+          Bespoke pieces crafted at Art Heals Kathmandu. Browse by style, artist, or search and tap any tattoo to swipe full resolution.
         </p>
       </section>
 
-      {/* Sticky Filter & Search Bar */}
-      <div className="sticky top-20 md:top-24 z-30 bg-black/90 backdrop-blur-xl border-y border-white/10 py-4 px-6">
-        <div className="max-w-7xl mx-auto flex flex-col gap-3.5">
+      {/* Filter & Search Bar (Scrolls cleanly on mobile; sticky on tablet/desktop) */}
+      <div className="relative md:sticky md:top-24 z-30 bg-black/90 backdrop-blur-xl border-y border-white/10 py-3.5 md:py-4 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto flex flex-col gap-3 md:gap-3.5">
           {/* Row 1: Style Filter Pills */}
-          <div className="flex items-center justify-start md:justify-center gap-2.5 overflow-x-auto no-scrollbar py-0.5">
+          <div className="flex items-center justify-start md:justify-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar py-0.5">
             {filterOptions.map((categoryTitle) => (
               <button
                 key={categoryTitle}
                 type="button"
                 aria-pressed={effectiveStyleFilter === categoryTitle}
                 onClick={() => handleStyleFilterChange(categoryTitle)}
-                className={`font-sans text-[10px] tracking-[0.25em] uppercase px-5 py-2.5 min-h-[40px] rounded-full transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+                className={`font-sans text-[10px] tracking-[0.22em] sm:tracking-[0.25em] uppercase px-4 sm:px-5 py-2 sm:py-2.5 min-h-[40px] rounded-full transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                   effectiveStyleFilter === categoryTitle
                     ? "bg-white text-black font-bold border-white shadow-[0_0_15px_rgba(255,255,255,0.2)]"
                     : "bg-white/5 text-white/60 border-white/10 hover:text-white hover:border-white/30"
@@ -297,8 +297,8 @@ export default function GalleryClient({
           </div>
 
           {/* Row 2: Search Input + Artist Filter Pills */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2.5 border-t border-white/10">
-            {/* Search Input */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-3 pt-2.5 border-t border-white/10">
+            {/* Search Input (16px on mobile avoids iOS Safari auto-zoom) */}
             <div className="relative w-full md:w-72 shrink-0">
               <Search
                 size={14}
@@ -310,7 +310,7 @@ export default function GalleryClient({
                 placeholder="Search piece, style, or artist..."
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="w-full min-h-[40px] bg-white/[0.04] border border-white/15 focus:border-white/45 rounded-full pl-10 pr-9 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none transition-colors"
+                className="w-full min-h-[42px] md:min-h-[40px] bg-white/[0.04] border border-white/15 focus:border-white/45 rounded-full pl-10 pr-9 py-2 text-base sm:text-xs text-white placeholder:text-white/35 focus:outline-none transition-colors"
               />
               {searchQuery && (
                 <button
@@ -384,17 +384,24 @@ export default function GalleryClient({
       {/* Main Paginated Archive Container */}
       <section
         ref={archiveGridRef}
-        className="max-w-7xl mx-auto w-full px-6 flex flex-col gap-8 scroll-mt-44"
+        className="max-w-7xl mx-auto w-full px-4 sm:px-6 flex flex-col gap-5 sm:gap-8 scroll-mt-24 md:scroll-mt-44"
       >
-        {/* Count + Reset Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-white/50">
-          <span>
-            {filtered.length === 0
-              ? "0 pieces found"
-              : `Showing ${startIndex + 1}–${endIndex} of ${filtered.length} ${
-                  filtered.length === 1 ? "piece" : "pieces"
-                }`}
-          </span>
+        {/* Count + Swipe Hint + Reset Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px] sm:text-xs font-mono text-white/50">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span>
+              {filtered.length === 0
+                ? "0 pieces found"
+                : `Showing ${startIndex + 1}–${endIndex} of ${filtered.length} ${
+                    filtered.length === 1 ? "piece" : "pieces"
+                  }`}
+            </span>
+            {visibleItems.length > 0 && (
+              <span className="sm:hidden text-white/35">
+                &middot; Tap any photo to swipe
+              </span>
+            )}
+          </div>
 
           {hasActiveFilters && (
             <button
@@ -405,16 +412,16 @@ export default function GalleryClient({
                 setArtistSelection({ param: initialArtistParam, value: "All" });
                 resetToFirstPage();
               }}
-              className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
+              className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer min-h-[32px]"
             >
               Reset all filters
             </button>
           )}
         </div>
 
-        {/* Clean Responsive Portfolio Grid (12 per page — Always-Readable Captions) */}
+        {/* Clean Responsive Portfolio Grid (2-col Mobile · 3-col Tablet · 4-col Desktop · 12 per page) */}
         {visibleItems.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
             {visibleItems.map((item, idx) => (
               <button
                 key={item.id}
@@ -429,28 +436,28 @@ export default function GalleryClient({
                     src={item.src}
                     alt={item.title}
                     fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
+                    sizes="(max-width: 640px) 48vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
                     className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
                     loading="lazy"
                   />
                 </div>
 
-                {/* Clean Always-Visible Caption Footer */}
-                <div className="p-4 sm:p-5 flex flex-col gap-2.5 flex-1 justify-between border-t border-white/10">
-                  <div className="space-y-1.5">
-                    <span className="inline-block text-emerald-300 text-[9px] font-sans tracking-[0.26em] uppercase font-bold">
+                {/* Always-Visible Caption Footer (Compact on 2-col mobile, spacious on tablet/desktop) */}
+                <div className="p-2.5 sm:p-4 lg:p-5 flex flex-col gap-2 sm:gap-2.5 flex-1 justify-between border-t border-white/10">
+                  <div className="space-y-1 sm:space-y-1.5 min-w-0">
+                    <span className="block truncate text-emerald-300 text-[8px] sm:text-[9px] font-sans tracking-[0.18em] sm:tracking-[0.26em] uppercase font-bold">
                       {item.category}
                     </span>
-                    <h2 className="font-serif text-xl text-white italic leading-snug line-clamp-1">
+                    <h2 className="font-serif text-base sm:text-xl text-white italic leading-snug line-clamp-1">
                       {item.title}
                     </h2>
                   </div>
 
-                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  <div className="pt-2 sm:pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                     <span className="truncate">
-                      {item.artist ?? "Art Heals Atelier"}
+                      {item.artist ?? "Art Heals"}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-white/60 group-hover:text-white transition-colors shrink-0">
+                    <span className="hidden sm:inline-flex items-center gap-1 text-white/60 group-hover:text-white transition-colors shrink-0">
                       <span>View</span>
                       <ArrowRight
                         size={11}
