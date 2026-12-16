@@ -323,7 +323,7 @@ export default function BookingsEngine({
     }
     return [
       { value: "all", label: "All Artists" },
-      { value: "__any__", label: "Any Studio Artist (Unassigned)" },
+      { value: "__any__", label: "Any Resident Artist (Unassigned)" },
       ...Array.from(map.entries()).map(([key, label]) => ({ value: key, label })),
     ];
   }, [artists, bookings]);
@@ -1116,7 +1116,7 @@ export default function BookingsEngine({
                           <div className="text-xs text-white/55 flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="inline-flex items-center gap-1 text-white/85 font-medium">
                               <User size={12} className="text-emerald-400" />
-                              {b.preferredArtist || "Any Studio Artist"}
+                              {b.preferredArtist || "Any Resident Artist"}
                             </span>
                             {b.placement && <span>• {b.placement}</span>}
                             {b.size && b.size !== "Consult in Studio" && (
@@ -1604,10 +1604,10 @@ export default function BookingsEngine({
                     </div>
                     <div>
                       <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
-                        Studio Artist
+                        Resident Artist
                       </span>
                       <span className="text-white font-medium text-sm">
-                        {b.preferredArtist || "Any Studio Artist"}
+                        {b.preferredArtist || "Any Resident Artist"}
                       </span>
                     </div>
                     <div>

@@ -106,6 +106,7 @@ export default function EditBookingModal({
       current &&
       current !== "Any Available Artist" &&
       current !== "Any Resident" &&
+      current !== "Any Resident Artist" &&
       current !== "Any Studio Artist" &&
       current !== "Guest Artist" &&
       !names.some((n) => n.toLowerCase() === current.toLowerCase())
@@ -118,6 +119,7 @@ export default function EditBookingModal({
   const initialPreferredArtist =
     !booking?.preferredArtist ||
     booking.preferredArtist === "Any Resident" ||
+    booking.preferredArtist === "Any Resident Artist" ||
     booking.preferredArtist === "Any Studio Artist"
       ? "Any Available Artist"
       : booking.preferredArtist;
@@ -488,7 +490,7 @@ export default function EditBookingModal({
                         htmlFor="edit-booking-artist"
                         className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
                       >
-                        Assigned Studio Artist
+                        Assigned Resident Artist
                       </label>
                       <select
                         id="edit-booking-artist"
@@ -497,11 +499,11 @@ export default function EditBookingModal({
                         className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
                       >
                         <option value="Any Available Artist" className="bg-zinc-950">
-                          Any Available Studio Artist
+                          Any Available Resident Artist
                         </option>
                         {uniqueArtistNames.map((name) => (
                           <option key={name} value={name} className="bg-zinc-950">
-                            {name} (Studio Artist)
+                            {name} (Resident Artist)
                           </option>
                         ))}
                         <option value="Guest Artist" className="bg-zinc-950">

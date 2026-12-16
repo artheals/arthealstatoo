@@ -150,7 +150,7 @@ export async function GET(req: Request) {
           artist: requestedArtist,
           isClosed: true,
           artistUnavailable: true,
-          reason: `${requestedArtist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Studio Artist".`,
+          reason: `${requestedArtist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Resident Artist".`,
           slots: [],
         });
       }

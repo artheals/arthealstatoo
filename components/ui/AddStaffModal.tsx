@@ -97,7 +97,7 @@ export default function AddStaffModal({
       const match = artists.find((a) => a._id === selectedId);
       if (match) {
         if (!name) setName(match.name);
-        if (!designation) setDesignation(match.specialty || "Studio Artist");
+        if (!designation) setDesignation(match.specialty || "Resident Artist");
       }
     }
   };
@@ -194,7 +194,7 @@ export default function AddStaffModal({
                     Onboard Studio Staff
                   </h3>
                   <p className="text-[11px] font-sans text-white/40 uppercase tracking-wider">
-                    Add Studio Artist, Admin, or Studio Lead
+                    Add Resident Artist, Admin, or Studio Lead
                   </p>
                 </div>
               </div>
@@ -227,7 +227,7 @@ export default function AddStaffModal({
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
-                      { id: "artist", label: "Studio Artist", desc: "Artist & Appointments", icon: Palette },
+                      { id: "artist", label: "Resident Artist", desc: "Artist & Appointments", icon: Palette },
                       { id: "admin", label: "Studio Admin", desc: "Full Admin Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
@@ -381,7 +381,7 @@ export default function AddStaffModal({
                 />
               </div>
 
-              {/* Link to Studio Artist Profile */}
+              {/* Link to Resident Artist Profile */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
                   Link to Public Artist Profile (Optional)
@@ -395,7 +395,7 @@ export default function AddStaffModal({
                   <option value="none">— No linked public artist profile —</option>
                   {artists.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({a.specialty || "Studio Artist"})
+                      {a.name} ({a.specialty || "Resident Artist"})
                     </option>
                   ))}
                 </select>

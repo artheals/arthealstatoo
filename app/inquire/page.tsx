@@ -68,7 +68,7 @@ function InquireBookingContent() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
 
   // Form State
-  const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Studio Artist");
+  const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Resident Artist");
   const [concept, setConcept] = useState("");
   const [placement, setPlacement] = useState("");
   const [size, setSize] = useState("");
@@ -525,14 +525,14 @@ function InquireBookingContent() {
                   <div className="flex flex-wrap gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setSelectedArtist("Any Studio Artist")}
+                      onClick={() => setSelectedArtist("Any Resident Artist")}
                       className={`px-4 py-2.5 rounded-xl border text-xs transition-all cursor-pointer flex items-center gap-2 ${
-                        selectedArtist === "Any Studio Artist"
+                        selectedArtist === "Any Resident Artist"
                           ? "border-white bg-white text-black font-semibold shadow-md"
                           : "border-white/10 text-white/70 hover:border-white/25 bg-black/40"
                       }`}
                     >
-                      <span>Any Studio Artist</span>
+                      <span>Any Resident Artist</span>
                     </button>
 
                     {artists.map((artist) => (

@@ -312,7 +312,7 @@ export async function POST(req: Request) {
 
           if (!artistId && !artistName) {
             return NextResponse.json(
-              { error: "Please select which studio artist this block applies to." },
+              { error: "Please select which resident artist this block applies to." },
               { status: 400 }
             );
           }

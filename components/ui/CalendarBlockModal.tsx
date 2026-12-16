@@ -208,7 +208,7 @@ export default function CalendarBlockModal({
       return;
     }
     if (scope === "artist" && !selectedArtistName.trim()) {
-      setError("Please choose a studio artist.");
+      setError("Please choose a resident artist.");
       return;
     }
 
@@ -348,7 +348,7 @@ export default function CalendarBlockModal({
                     htmlFor="block-artist-select"
                     className="text-[11px] font-mono uppercase tracking-widest text-white/50 block"
                   >
-                    Studio Artist
+                    Resident Artist
                   </label>
                   <select
                     id="block-artist-select"

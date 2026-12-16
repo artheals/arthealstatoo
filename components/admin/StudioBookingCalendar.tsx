@@ -185,7 +185,7 @@ function groupLeaveRequests(blocks: CalendarBlock[]): LeaveRequestGroup[] {
       groups.push({
         key: blk.id,
         ids: [blk.id],
-        artistName: blk.artistName || "Studio Artist",
+        artistName: blk.artistName || "Resident Artist",
         blockType: blk.blockType,
         title: blk.title,
         notes: blk.notes || "",
@@ -1118,7 +1118,7 @@ export default function StudioBookingCalendar({
                     <span className="text-[10px] opacity-80">
                       {blk.scope === "studio"
                         ? "Whole Studio"
-                        : blk.artistName || "Studio Artist"}
+                        : blk.artistName || "Resident Artist"}
                       {blk.approvalStatus === "pending" ? " • Awaiting Admin Approval" : ""}
                       {blk.notes ? ` • ${blk.notes}` : ""}
                     </span>
@@ -1229,7 +1229,7 @@ export default function StudioBookingCalendar({
 
                       <div className="text-[11px] text-white/60 flex flex-wrap gap-x-2.5 gap-y-0.5">
                         <span className="text-white/80 font-medium">
-                          {b.preferredArtist || "Any Studio Artist"}
+                          {b.preferredArtist || "Any Resident Artist"}
                         </span>
                         {(b.placement || b.size) && (
                           <span className="text-white/45">

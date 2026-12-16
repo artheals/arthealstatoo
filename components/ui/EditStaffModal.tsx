@@ -226,7 +226,7 @@ export default function EditStaffModal({
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
-                      { id: "artist", label: "Studio Artist", desc: "Artist & Appointments", icon: Palette },
+                      { id: "artist", label: "Resident Artist", desc: "Artist & Appointments", icon: Palette },
                       { id: "admin", label: "Studio Admin", desc: "Full Admin Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
@@ -379,7 +379,7 @@ export default function EditStaffModal({
                 />
               </div>
 
-              {/* Link to Studio Artist Profile */}
+              {/* Link to Resident Artist Profile */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
                   Link to Public Artist Profile
@@ -393,7 +393,7 @@ export default function EditStaffModal({
                   <option value="none">— No linked public artist profile —</option>
                   {artists.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({a.specialty || "Studio Artist"})
+                      {a.name} ({a.specialty || "Resident Artist"})
                     </option>
                   ))}
                 </select>

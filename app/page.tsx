@@ -28,7 +28,7 @@ const STATIC_MASTERS: HomeMasterItem[] = [
   {
     id: "01",
     name: "Erik",
-    role: "Studio Artist",
+    role: "Resident Artist",
     image: "/images/artists/artist-1.png",
     specs: { focus: "Micro-Precision Realism", status: "Waitlist Only" },
   },
@@ -97,7 +97,7 @@ export default async function HomePage() {
       ? artistsData.map((a, idx) => ({
           id: a._id || `0${idx + 1}`,
           name: a.name,
-          role: "Studio Artist",
+          role: "Resident Artist",
           image:
             imageUrl(a.avatar_url || a.avatar, 800) ||
             STATIC_MASTERS[idx % STATIC_MASTERS.length].image,

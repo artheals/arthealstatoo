@@ -79,7 +79,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     const staffCard = page.locator(`[data-staff-name="${testStaffName}"]`);
     await expect(staffCard).toBeVisible({ timeout: 10000 });
     await expect(staffCard.locator(`text=${initialDesignation}`)).toBeVisible();
-    await expect(staffCard.locator('text=🎨 Studio Artist')).toBeVisible();
+    await expect(staffCard.locator('text=🎨 Resident Artist')).toBeVisible();
 
     // ─── 5. UPDATE: Edit Staff Member (Promote to Admin) ──────────
     const editBtn = staffCard.locator('[data-testid^="edit-staff-btn-"]');
@@ -110,7 +110,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     await page.locator('[data-testid="staff-filter-admin"]').click();
     await expect(staffCard).toBeVisible();
 
-    // Click "Studio Artists" filter - promoted admin should not be visible here
+    // Click "Resident Artists" filter - promoted admin should not be visible here
     await page.locator('[data-testid="staff-filter-artist"]').click();
     await expect(staffCard).not.toBeVisible();
 

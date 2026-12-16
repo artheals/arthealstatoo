@@ -2142,7 +2142,7 @@ export default function CustomAdminDashboard() {
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       Resident Artist Workstation
                     </span>
-                    <span className="text-white/40 text-xs font-mono">• {currentUser?.designation || "Studio Artist"}</span>
+                    <span className="text-white/40 text-xs font-mono">• {currentUser?.designation || "Resident Artist"}</span>
                   </div>
                   <h1 className="text-3xl md:text-5xl font-serif text-white">
                     Welcome, <span className="italic text-emerald-300">{currentUser?.name}</span>
@@ -2454,7 +2454,7 @@ export default function CustomAdminDashboard() {
                     Artist Analytics <span className="italic">& Leaderboard.</span>
                   </h1>
                   <p className="text-white/50 font-sans text-sm font-light max-w-2xl">
-                    Performance metrics, referral commission tracking, and walk-in client attribution across all studio artists and staff.
+                    Performance metrics, referral commission tracking, and walk-in client attribution across all resident artists and staff.
                   </p>
                 </div>
 
@@ -2929,7 +2929,7 @@ export default function CustomAdminDashboard() {
                     Studio Staff & <span className="italic text-[#C5A059]">Team.</span>
                   </h1>
                   <p className="text-white/50 font-sans text-sm font-light">
-                    Manage studio directors, studio artists, and operational leads. Configured for role-based access.
+                    Manage studio directors, resident artists, and operational leads. Configured for role-based access.
                   </p>
                 </div>
 
@@ -3012,7 +3012,7 @@ export default function CustomAdminDashboard() {
 
                 <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-5 flex flex-col justify-between">
                   <span className="text-[11px] font-mono text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Palette size={14} /> Studio Artists
+                    <Palette size={14} /> Resident Artists
                   </span>
                   <div className="flex items-baseline gap-2 mt-3">
                     <span className="text-3xl font-serif text-white">
@@ -3044,7 +3044,7 @@ export default function CustomAdminDashboard() {
                       {([
                         { id: "all", label: "All Staff", count: activeStaff.length },
                         { id: "admin", label: "🛡️ Admins & Directors", count: activeStaff.filter((s) => s.role === "admin").length },
-                        { id: "artist", label: "🎨 Studio Artists", count: activeStaff.filter((s) => s.role === "artist").length },
+                        { id: "artist", label: "🎨 Resident Artists", count: activeStaff.filter((s) => s.role === "artist").length },
                         { id: "manager", label: "💼 Studio Managers", count: activeStaff.filter((s) => s.role === "manager").length },
                       ] as const).map((tab) => (
                         <button
@@ -3106,7 +3106,7 @@ export default function CustomAdminDashboard() {
                             : "border-purple-500/40 bg-purple-500/10 text-purple-300";
 
                         const roleBadge =
-                          s.role === "admin" ? "🛡️ Studio Admin" : s.role === "artist" ? "🎨 Studio Artist" : "💼 Studio Manager";
+                          s.role === "admin" ? "🛡️ Studio Admin" : s.role === "artist" ? "🎨 Resident Artist" : "💼 Studio Manager";
 
                         return (
                           <div
@@ -3158,7 +3158,7 @@ export default function CustomAdminDashboard() {
                                       {s.name}
                                     </span>
                                     <span className="text-xs text-white/60 font-sans mt-0.5">
-                                      {s.designation || (s.role === "admin" ? "Studio Lead" : "Studio Artist")}
+                                      {s.designation || (s.role === "admin" ? "Studio Lead" : "Resident Artist")}
                                     </span>
                                   </div>
                                 </div>
@@ -3301,7 +3301,7 @@ export default function CustomAdminDashboard() {
                       <div className="flex flex-col gap-0.5">
                         <h4 className="font-serif text-lg text-white font-medium">Archived Studio Team Directory</h4>
                         <p className="font-sans text-xs text-white/60 leading-relaxed max-w-3xl">
-                          Staff members on hiatus or former studio artists. Historical bookings, referral commission tracking, and studio analytics remain 100% preserved in the database.
+                          Staff members on hiatus or former resident artists. Historical bookings, referral commission tracking, and studio analytics remain 100% preserved in the database.
                         </p>
                       </div>
                     </div>
@@ -3347,7 +3347,7 @@ export default function CustomAdminDashboard() {
                                   {s.name}
                                 </span>
                                 <span className="text-xs text-white/60 font-sans mt-0.5">
-                                  {s.designation || (s.role === "admin" ? "Studio Lead" : "Studio Artist")}
+                                  {s.designation || (s.role === "admin" ? "Studio Lead" : "Resident Artist")}
                                 </span>
                               </div>
                             </div>
@@ -3477,8 +3477,8 @@ export default function CustomAdminDashboard() {
           {activeTab === "artists" && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-12">
               <div className="flex flex-col gap-2">
-                <h1 className="text-3xl md:text-5xl font-serif">The Studio <span className="italic">Artists.</span></h1>
-                <p className="text-white/50 font-sans text-sm font-light">Manage your studio artists, specializations, portraits, and booking status.</p>
+                <h1 className="text-3xl md:text-5xl font-serif">The Resident <span className="italic">Artists.</span></h1>
+                <p className="text-white/50 font-sans text-sm font-light">Manage your resident artists, specializations, portraits, and booking status.</p>
               </div>
 
               {/* Add New Artist Form */}

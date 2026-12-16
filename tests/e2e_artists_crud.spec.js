@@ -37,7 +37,7 @@ test.describe('Art Heals — The Artists CRUD E2E Test', () => {
 
     // 2. Open "The Artists" tab
     await clickSidebarTab('The Artists');
-    await expect(page.getByRole('heading', { name: /The Studio Artists/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /The Resident Artists/i })).toBeVisible({ timeout: 10000 });
 
     // 3. CREATE: Fill "Add Resident Artist" form
     const testArtistName = 'Kenji E2E';
@@ -80,7 +80,7 @@ test.describe('Art Heals — The Artists CRUD E2E Test', () => {
     await editBtn.click();
 
     // Modal should be open
-    await expect(page.locator('text=Edit Studio Artist')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Edit Resident Artist')).toBeVisible({ timeout: 10000 });
 
     const updatedSpecialty = 'Neo-Japanese & Dragon Shading';
     const updatedBio = 'Updated bio with sacred geometry fusion.';

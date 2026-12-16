@@ -194,7 +194,7 @@ export async function POST(req: Request) {
       if (artistBlock) {
         return NextResponse.json(
           {
-            error: `${artist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Studio Artist".`,
+            error: `${artist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Resident Artist".`,
           },
           { status: 409 }
         );
@@ -248,7 +248,7 @@ export async function POST(req: Request) {
         if (artistConflict) {
           return NextResponse.json(
             {
-              error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Studio Artist.`,
+              error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Resident Artist.`,
             },
             { status: 409 }
           );

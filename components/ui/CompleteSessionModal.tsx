@@ -144,7 +144,7 @@ export default function CompleteSessionModal({
                     {formatBsShort(booking.requestedDate)
                       ? ` (${formatBsShort(booking.requestedDate)})`
                       : ""}{" "}
-                    • {booking.preferredArtist || "Studio Artist"}
+                    • {booking.preferredArtist || "Resident Artist"}
                   </p>
                 </div>
               </div>
