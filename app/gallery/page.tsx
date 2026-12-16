@@ -4,12 +4,12 @@ import { getAllArtwork, getAllCategories, type Artwork, type Category } from "@/
 
 // Static fallback items displayed when database has no content yet
 const STATIC_FALLBACK: Artwork[] = [
-  { _id: "s1", title: "Black & Grey Realism", style: "realism", image: { asset: { _ref: "" } }, artist: { name: "Master Erik" }, featured: true, description: "" },
-  { _id: "s2", title: "Neo-Traditional", style: "illustrative", image: { asset: { _ref: "" } }, artist: { name: "Master Julian R." }, featured: false, description: "" },
-  { _id: "s3", title: "Fine Line Micro-Realism", style: "fineline", image: { asset: { _ref: "" } }, artist: { name: "Master Valentina" }, featured: true, description: "" },
-  { _id: "s4", title: "Surrealist Vision", style: "realism", image: { asset: { _ref: "" } }, artist: { name: "Master Erik" }, featured: false, description: "" },
-  { _id: "s5", title: "Japanese Neo-Traditional", style: "illustrative", image: { asset: { _ref: "" } }, artist: { name: "Master Julian R." }, featured: false, description: "" },
-  { _id: "s6", title: "Botanical Fine Line", style: "fineline", image: { asset: { _ref: "" } }, artist: { name: "Master Valentina" }, featured: false, description: "" },
+  { _id: "s1", title: "Black & Grey Realism", style: "realism", image: { asset: { _ref: "" } }, artist: { name: "Erik" }, featured: true, description: "" },
+  { _id: "s2", title: "Neo-Traditional", style: "illustrative", image: { asset: { _ref: "" } }, artist: { name: "Julian R." }, featured: false, description: "" },
+  { _id: "s3", title: "Fine Line Micro-Realism", style: "fineline", image: { asset: { _ref: "" } }, artist: { name: "Valentina" }, featured: true, description: "" },
+  { _id: "s4", title: "Surrealist Vision", style: "realism", image: { asset: { _ref: "" } }, artist: { name: "Erik" }, featured: false, description: "" },
+  { _id: "s5", title: "Japanese Neo-Traditional", style: "illustrative", image: { asset: { _ref: "" } }, artist: { name: "Julian R." }, featured: false, description: "" },
+  { _id: "s6", title: "Botanical Fine Line", style: "fineline", image: { asset: { _ref: "" } }, artist: { name: "Valentina" }, featured: false, description: "" },
 ];
 
 const STATIC_IMAGES: Record<string, string> = {

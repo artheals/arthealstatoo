@@ -175,7 +175,7 @@ export default async function HealingProjectStoryPage({
             Start Your Own <span className="italic">Healing Piece.</span>
           </h2>
           <p className="font-sans text-sm md:text-base text-zinc-400 font-light leading-relaxed max-w-xl">
-            Whether covering a scar, honoring a memory, or marking a new chapter, our artists design every piece in a calm, sterile, judgment-free sanctuary.
+            Whether covering a scar, honoring a memory, or marking a new chapter, our artists design every piece in a calm, sterile, judgment-free studio.
           </p>
           <div className="mt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5 w-full sm:w-auto">
             <Link

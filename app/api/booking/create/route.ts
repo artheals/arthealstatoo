@@ -211,7 +211,7 @@ export async function POST(req: Request) {
         if (artistConflict) {
           return NextResponse.json(
             {
-              error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Resident Master.`,
+              error: `${artist} is already reserved for ${requestedTimeSlot} on ${requestedDate}. Please pick another time slot or select Any Studio Artist.`,
             },
             { status: 409 }
           );

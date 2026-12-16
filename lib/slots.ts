@@ -297,8 +297,10 @@ export function isSpecificArtistPreference(artist?: string | null): boolean {
     norm === "any" ||
     norm === "any resident" ||
     norm === "any resident master" ||
+    norm === "any studio artist" ||
     norm === "any available artist" ||
     norm === "any available resident master" ||
+    norm === "any available studio artist" ||
     norm === "guest artist"
   );
 }

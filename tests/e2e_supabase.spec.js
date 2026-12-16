@@ -25,7 +25,7 @@ test.describe('Art Heals — Supabase Backend E2E Test Suite', () => {
     await expect(page.locator('button:has-text("Fine-Art Realism")')).toBeVisible();
   });
 
-  test('3. Artists page loads masters from Supabase', async ({ page }) => {
+  test('3. Artists page loads artists from Supabase', async ({ page }) => {
     await page.goto(`${baseURL}/artists`);
     await expect(page.locator('h1')).toContainText(/The Artists/i);
 

@@ -74,6 +74,7 @@ export default function ConfirmBookingModal({
       current &&
       current !== "Any Available Artist" &&
       current !== "Any Resident" &&
+      current !== "Any Studio Artist" &&
       current !== "Guest Artist" &&
       !names.some((n) => n.toLowerCase() === current.toLowerCase())
     ) {
@@ -96,7 +97,13 @@ export default function ConfirmBookingModal({
     setStartMinutes(initial.startMinutes);
     setDurationMinutes(initial.durationMinutes);
     setCustomSlot(initial.customText);
-    setPreferredArtist(booking.preferredArtist || "Any Available Artist");
+    setPreferredArtist(
+      !booking.preferredArtist ||
+        booking.preferredArtist === "Any Resident" ||
+        booking.preferredArtist === "Any Studio Artist"
+        ? "Any Available Artist"
+        : booking.preferredArtist
+    );
     setAdminNotes(booking.adminNotes || "");
     setError(null);
     setSubmitting(false);
@@ -275,7 +282,7 @@ export default function ConfirmBookingModal({
                     className="text-white/60 text-xs font-medium flex items-center gap-1.5"
                   >
                     <User size={13} className="text-emerald-400" />
-                    <span>Assigned Resident Master</span>
+                    <span>Assigned Studio Artist</span>
                   </label>
                   <select
                     id="confirm-assigned-artist"
@@ -284,7 +291,7 @@ export default function ConfirmBookingModal({
                     className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
                   >
                     <option value="Any Available Artist" className="bg-zinc-950">
-                      Any Available Resident Master
+                      Any Available Studio Artist
                     </option>
                     {uniqueArtistNames.map((name) => (
                       <option key={name} value={name} className="bg-zinc-950">

@@ -34,8 +34,8 @@ const STATIC_SELECTED_WORKS: SelectedWorkCarouselItem[] = [
 ];
 
 const STATIC_MASTERS = [
-  { id: "01", name: "Erik", role: "Resident Master", image: "/images/artists/artist-1.png", specs: { focus: "Micro-Precision Realism", status: "Waitlist Only" } },
-  { id: "02", name: "Valentina", role: "Senior Master", image: "/images/artists/artist-2.png", specs: { focus: "High-Contrast Blackwork", status: "Booking Q4" } },
+  { id: "01", name: "Erik", role: "Studio Artist", image: "/images/artists/artist-1.png", specs: { focus: "Micro-Precision Realism", status: "Waitlist Only" } },
+  { id: "02", name: "Valentina", role: "Senior Artist", image: "/images/artists/artist-2.png", specs: { focus: "High-Contrast Blackwork", status: "Booking Q4" } },
   { id: "03", name: "Julian R.", role: "Neo-Traditional Specialist", image: "/images/artists/artist-3.png", specs: { focus: "Anatomical Vision", status: "Available" } },
 ];
 
@@ -115,7 +115,7 @@ export default function Home() {
             data.map((a, idx) => ({
               id: a._id || `0${idx + 1}`,
               name: a.name,
-              role: "Resident Master",
+              role: "Studio Artist",
               image: imageUrl(a.avatar_url || a.avatar, 800) || STATIC_MASTERS[idx % STATIC_MASTERS.length].image,
               specs: {
                 focus: a.specialty || "Custom Tattooing",
@@ -271,7 +271,7 @@ export default function Home() {
             className="text-white text-xl sm:text-2xl md:text-3xl lg:text-4xl font-serif font-light leading-snug max-w-3xl mx-auto"
           >
             Whether it&apos;s your first tattoo or your twentieth — custom designs, sterile precision, and artists who actually care.{" "}
-            <span className="italic text-zinc-400">Kathmandu&apos;s sanctuary for tattoo art.</span>
+            <span className="italic text-zinc-400">Kathmandu&apos;s studio for tattoo art.</span>
           </motion.p>
         </div>
       </section>
@@ -283,10 +283,10 @@ export default function Home() {
         isLoading={isLoadingWorks}
       />
 
-      {/* 4. MEET THE MASTERS: RESPONSIVE ARTIST CAROUSEL */}
+      {/* 4. MEET THE ARTISTS: RESPONSIVE ARTIST CAROUSEL */}
       <MastersCarousel masters={masters} />
 
-      {/* 5. THE SANCTUARY: TRUST, HYGIENE & STUDIO SPACE (COPY LEFT · PHOTO RIGHT) */}
+      {/* 5. THE STUDIO: TRUST, HYGIENE & STUDIO SPACE (COPY LEFT · PHOTO RIGHT) */}
       <section className="py-24 md:py-32 bg-[#060606] border-b border-white/5 overflow-hidden">
         <div className="max-w-7xl mx-auto px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-20 items-center">
@@ -299,7 +299,7 @@ export default function Home() {
                 viewport={{ once: true }}
                 className="text-zinc-400 text-[10px] md:text-xs font-semibold tracking-[0.4em] uppercase block mb-5"
               >
-                The Sanctuary
+                The Studio
               </motion.span>
 
               <motion.h2

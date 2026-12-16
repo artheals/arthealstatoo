@@ -129,7 +129,7 @@ export default function ArtistsClient({
           <span className="sr-only">Fine Art Tattooist in Kathmandu — World-Class Artisans</span>
         </h1>
         <p className="text-zinc-400 font-sans text-base md:text-lg font-light leading-relaxed">
-          Get to know the artists behind the ink. Explore each resident&apos;s signature style, view their work, or book directly with your preferred master.
+          Get to know the artists behind the ink. Explore each artist&apos;s signature style, view their work, or book directly with your preferred artist.
         </p>
 
         {/* Quick Search Bar (appears automatically when studio roster reaches 7+ artists) */}

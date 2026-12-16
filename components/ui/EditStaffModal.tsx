@@ -226,8 +226,8 @@ export default function EditStaffModal({
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
-                      { id: "artist", label: "Tattoo Master", desc: "Artist & Appointments", icon: Palette },
-                      { id: "admin", label: "Studio Admin", desc: "Full Master Access", icon: Shield },
+                      { id: "artist", label: "Studio Artist", desc: "Artist & Appointments", icon: Palette },
+                      { id: "admin", label: "Studio Admin", desc: "Full Admin Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
                   ).map((r) => {
@@ -373,16 +373,16 @@ export default function EditStaffModal({
                   type="text"
                   value={designation}
                   onChange={(e) => setDesignation(e.target.value)}
-                  placeholder="e.g. Master Director, Resident Tattooist"
+                  placeholder="e.g. Studio Director, Tattoo Artist"
                   data-testid="edit-input-staff-designation"
                   className="w-full bg-white/5 border border-white/15 focus:border-[#C5A059] rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/20 outline-none transition-colors"
                 />
               </div>
 
-              {/* Link to Master Artist Profile */}
+              {/* Link to Studio Artist Profile */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Link to Public Master Profile
+                  Link to Public Artist Profile
                 </label>
                 <select
                   value={artistId}
@@ -393,7 +393,7 @@ export default function EditStaffModal({
                   <option value="none">— No linked public artist profile —</option>
                   {artists.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({a.specialty || "Master"})
+                      {a.name} ({a.specialty || "Studio Artist"})
                     </option>
                   ))}
                 </select>

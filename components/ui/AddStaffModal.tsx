@@ -97,7 +97,7 @@ export default function AddStaffModal({
       const match = artists.find((a) => a._id === selectedId);
       if (match) {
         if (!name) setName(match.name);
-        if (!designation) setDesignation(match.specialty || "Resident Tattoo Master");
+        if (!designation) setDesignation(match.specialty || "Studio Artist");
       }
     }
   };
@@ -194,7 +194,7 @@ export default function AddStaffModal({
                     Onboard Studio Staff
                   </h3>
                   <p className="text-[11px] font-sans text-white/40 uppercase tracking-wider">
-                    Add Master Artist, Admin, or Studio Lead
+                    Add Studio Artist, Admin, or Studio Lead
                   </p>
                 </div>
               </div>
@@ -227,8 +227,8 @@ export default function AddStaffModal({
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
-                      { id: "artist", label: "Tattoo Master", desc: "Artist & Appointments", icon: Palette },
-                      { id: "admin", label: "Studio Admin", desc: "Full Master Access", icon: Shield },
+                      { id: "artist", label: "Studio Artist", desc: "Artist & Appointments", icon: Palette },
+                      { id: "admin", label: "Studio Admin", desc: "Full Admin Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
                   ).map((r) => {
@@ -375,16 +375,16 @@ export default function AddStaffModal({
                   type="text"
                   value={designation}
                   onChange={(e) => setDesignation(e.target.value)}
-                  placeholder="e.g. Senior Micro-Realism Master, Guest Resident, Front Desk Lead"
+                  placeholder="e.g. Senior Micro-Realism Artist, Guest Artist, Front Desk Lead"
                   data-testid="input-staff-designation"
                   className="w-full bg-white/5 border border-white/15 focus:border-[#C5A059] rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/20 outline-none transition-colors"
                 />
               </div>
 
-              {/* Link to Master Artist Profile */}
+              {/* Link to Studio Artist Profile */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Link to Public Master Profile (Optional)
+                  Link to Public Artist Profile (Optional)
                 </label>
                 <select
                   value={artistId}
@@ -395,7 +395,7 @@ export default function AddStaffModal({
                   <option value="none">— No linked public artist profile —</option>
                   {artists.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({a.specialty || "Master"})
+                      {a.name} ({a.specialty || "Studio Artist"})
                     </option>
                   ))}
                 </select>

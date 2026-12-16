@@ -68,7 +68,7 @@ function InquireBookingContent() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
 
   // Form State
-  const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Resident");
+  const [selectedArtist, setSelectedArtist] = useState(initialArtistParam || "Any Studio Artist");
   const [concept, setConcept] = useState("");
   const [placement, setPlacement] = useState("");
   const [size, setSize] = useState("");
@@ -490,7 +490,7 @@ function InquireBookingContent() {
                 Reserve Your <span className="italic">Session.</span>
               </h1>
               <p className="text-white/40 font-light text-sm max-w-lg mx-auto leading-relaxed">
-                Connect directly with Art Heals masters. Share your concept, choose your timing, and our artists will prepare your custom sacred artwork.
+                Connect directly with Art Heals artists. Share your concept, choose your timing, and our artists will prepare your custom sacred artwork.
               </p>
             </div>
 
@@ -517,19 +517,19 @@ function InquireBookingContent() {
                 {/* Artist Selection Chips */}
                 <div className="flex flex-col gap-2.5">
                   <label className="font-sans text-[10px] tracking-widest uppercase text-white/40">
-                    Preferred Master
+                    Preferred Artist
                   </label>
                   <div className="flex flex-wrap gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setSelectedArtist("Any Resident")}
+                      onClick={() => setSelectedArtist("Any Studio Artist")}
                       className={`px-4 py-2.5 rounded-xl border text-xs transition-all cursor-pointer flex items-center gap-2 ${
-                        selectedArtist === "Any Resident"
+                        selectedArtist === "Any Studio Artist"
                           ? "border-white bg-white text-black font-semibold shadow-md"
                           : "border-white/10 text-white/70 hover:border-white/25 bg-black/40"
                       }`}
                     >
-                      <span>Any Resident Master</span>
+                      <span>Any Studio Artist</span>
                     </button>
 
                     {artists.map((artist) => (

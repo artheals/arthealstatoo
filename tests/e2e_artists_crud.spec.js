@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { baseURL, getAdminCredentials } = require('./test-env');
 
-test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
+test.describe('Art Heals — The Artists CRUD E2E Test', () => {
   test('Add new artist, verify on public page, update artist via modal, verify update, and delete cleanly', async ({ page }) => {
     const admin = getAdminCredentials();
     // Helper to open an admin section via Card Hub or Switch Section menu
@@ -35,17 +35,17 @@ test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
     await page.locator('button:has-text("Sign In to Studio")').click();
     await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
-    // 2. Open "The Masters" tab
-    await clickSidebarTab('The Masters');
-    await expect(page.getByRole('heading', { name: /The Resident Masters/i })).toBeVisible({ timeout: 10000 });
+    // 2. Open "The Artists" tab
+    await clickSidebarTab('The Artists');
+    await expect(page.getByRole('heading', { name: /The Studio Artists/i })).toBeVisible({ timeout: 10000 });
 
     // 3. CREATE: Fill "Add Resident Artist" form
-    const testArtistName = 'Master Kenji E2E';
+    const testArtistName = 'Kenji E2E';
     const testSpecialty = 'Japanese Irezumi & Calligraphy';
     const testInstagram = '@kenji_irezumi';
     const testBio = 'Kenji specializes in traditional Japanese bodysuit composition and fluid calligraphy.';
 
-    await page.locator('input[placeholder*="Master Valentina"]').fill(testArtistName);
+    await page.locator('input[placeholder*="Valentina"]').fill(testArtistName);
     await page.locator('input[placeholder*="High-Contrast Blackwork"]').fill(testSpecialty);
     await page.locator('input[placeholder*="@valentina_ink"]').fill(testInstagram);
     await page.locator('textarea[placeholder*="artist statement"]').fill(testBio);
@@ -70,7 +70,7 @@ test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
 
     // 5. UPDATE: Edit artist details via modal in Admin
     await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/admin`);
-    await clickSidebarTab('The Masters');
+    await clickSidebarTab('The Artists');
 
     const cardToEdit = page.locator(`div.group:has(span:text-is("${testArtistName}"))`).first();
     await expect(cardToEdit).toBeVisible({ timeout: 10000 });
@@ -80,7 +80,7 @@ test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
     await editBtn.click();
 
     // Modal should be open
-    await expect(page.locator('text=Edit Master Artist')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Edit Studio Artist')).toBeVisible({ timeout: 10000 });
 
     const updatedSpecialty = 'Neo-Japanese & Dragon Shading';
     const updatedBio = 'Updated bio with sacred geometry fusion.';
@@ -109,7 +109,7 @@ test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
 
     // 7. DELETE: Cleanly remove the test artist
     await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/admin`);
-    await clickSidebarTab('The Masters');
+    await clickSidebarTab('The Artists');
 
     const cardToDelete = page.locator(`div.group:has(span:text-is("${testArtistName}"))`).first();
     await expect(cardToDelete).toBeVisible({ timeout: 10000 });
@@ -132,6 +132,6 @@ test.describe('Art Heals — The Masters (Artists) CRUD E2E Test', () => {
     // 8. VERIFY REMOVAL FROM PUBLIC WEBSITE
     await page.goto(`${process.env.BASE_URL || "http://localhost:3000"}/artists`);
     await expect(page.getByRole('heading', { name: testArtistName })).not.toBeVisible();
-    console.log('Successfully completed full CRUD cycle for The Masters (Artists)!');
+    console.log('Successfully completed full CRUD cycle for The Artists!');
   });
 });

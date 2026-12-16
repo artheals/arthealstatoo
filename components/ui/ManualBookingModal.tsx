@@ -451,7 +451,7 @@ export default function ManualBookingModal({
                       htmlFor="manual-booking-artist"
                       className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
                     >
-                      Assigned Resident Master
+                      Assigned Studio Artist
                     </label>
                     <select
                       id="manual-booking-artist"
@@ -460,11 +460,11 @@ export default function ManualBookingModal({
                       className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
                     >
                       <option value="Any Available Artist" className="bg-zinc-950">
-                        Any Available Resident Master
+                        Any Available Studio Artist
                       </option>
                       {uniqueArtistNames.map((name) => (
                         <option key={name} value={name} className="bg-zinc-950">
-                          {name} (Resident Master)
+                          {name} (Studio Artist)
                         </option>
                       ))}
                       <option value="Guest Artist" className="bg-zinc-950">

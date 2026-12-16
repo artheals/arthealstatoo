@@ -96,7 +96,7 @@ export default function StudioPage() {
               src={images[0]}
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 25vw"
-              alt="Master Setup"
+              alt="Studio Workstation Setup"
               className="object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent p-6 md:p-8 flex items-end pointer-events-none">

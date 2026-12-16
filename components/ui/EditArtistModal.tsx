@@ -144,7 +144,7 @@ export default function EditArtistModal({
               className="relative w-full max-w-2xl bg-[#111111] border border-white/10 rounded-2xl shadow-2xl overflow-hidden pointer-events-auto flex flex-col max-h-[90vh]"
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 shrink-0">
-                <h2 className="text-lg font-serif tracking-wide text-white">Edit Master Artist</h2>
+                <h2 className="text-lg font-serif tracking-wide text-white">Edit Studio Artist</h2>
                 <button
                   onClick={onClose}
                   className="p-2 -mr-2 text-white/50 hover:text-white transition-colors rounded-full hover:bg-white/5"

@@ -182,7 +182,7 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
   return (
     <section
       aria-roledescription={isDesktopCarousel ? "carousel" : undefined}
-      aria-label="Resident Tattoo Artists"
+      aria-label="Studio Tattoo Artists"
       onKeyDown={handleKeyDown}
       className="bg-black py-24 md:py-32 border-b border-white/5 overflow-hidden"
     >
@@ -194,7 +194,7 @@ export default function MastersCarousel({ masters }: MastersCarouselProps) {
               Our Artists
             </span>
             <h2 className="text-white text-4xl md:text-5xl lg:text-6xl font-serif font-light leading-tight">
-              Meet the <span className="italic">Masters.</span>
+              Meet the <span className="italic">Artists.</span>
             </h2>
             <p className="text-zinc-400 text-sm md:text-base font-light leading-relaxed">
               Different styles, same obsession with precision. Select an artist to browse their portfolio.

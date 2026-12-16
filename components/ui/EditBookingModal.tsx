@@ -95,6 +95,7 @@ export default function EditBookingModal({
       current &&
       current !== "Any Available Artist" &&
       current !== "Any Resident" &&
+      current !== "Any Studio Artist" &&
       current !== "Guest Artist" &&
       !names.some((n) => n.toLowerCase() === current.toLowerCase())
     ) {
@@ -102,6 +103,13 @@ export default function EditBookingModal({
     }
     return names;
   }, [artists, booking?.preferredArtist]);
+
+  const initialPreferredArtist =
+    !booking?.preferredArtist ||
+    booking.preferredArtist === "Any Resident" ||
+    booking.preferredArtist === "Any Studio Artist"
+      ? "Any Available Artist"
+      : booking.preferredArtist;
 
   useEffect(() => {
     if (booking && isOpen) {
@@ -122,7 +130,7 @@ export default function EditBookingModal({
       setDurationMinutes(initial.durationMinutes);
       setCustomSlot(initial.customText);
 
-      setPreferredArtist(booking.preferredArtist || "Any Available Artist");
+      setPreferredArtist(initialPreferredArtist);
       setPlacement(booking.placement || "");
       setSize(booking.size || "");
       setConcept(booking.concept || "");
@@ -130,7 +138,7 @@ export default function EditBookingModal({
       setNotifyOnReschedule(true);
       setError(null);
     }
-  }, [booking, isOpen, openTime, closeTime]);
+  }, [booking, isOpen, openTime, closeTime, initialPreferredArtist]);
 
   const activeTimeSlot =
     timeMode === "custom"
@@ -141,8 +149,7 @@ export default function EditBookingModal({
     booking &&
       (requestedDate !== (booking.requestedDate || "") ||
         activeTimeSlot !== (booking.requestedTimeSlot || "") ||
-        (!isArtist &&
-          preferredArtist !== (booking.preferredArtist || "Any Available Artist")))
+        (!isArtist && preferredArtist !== initialPreferredArtist))
   );
   const canSendRescheduleEmail = Boolean(
     !isArtist &&
@@ -429,7 +436,7 @@ export default function EditBookingModal({
                         htmlFor="edit-booking-artist"
                         className="text-white/50 text-[11px] uppercase tracking-wider font-medium block"
                       >
-                        Assigned Resident Master
+                        Assigned Studio Artist
                       </label>
                       <select
                         id="edit-booking-artist"
@@ -438,11 +445,11 @@ export default function EditBookingModal({
                         className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
                       >
                         <option value="Any Available Artist" className="bg-zinc-950">
-                          Any Available Resident Master
+                          Any Available Studio Artist
                         </option>
                         {uniqueArtistNames.map((name) => (
                           <option key={name} value={name} className="bg-zinc-950">
-                            {name} (Resident Master)
+                            {name} (Studio Artist)
                           </option>
                         ))}
                         <option value="Guest Artist" className="bg-zinc-950">

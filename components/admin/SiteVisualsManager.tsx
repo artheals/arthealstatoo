@@ -53,8 +53,8 @@ const SITE_VISUAL_SLOTS: SlotDefinition[] = [
   {
     key: "studioHome",
     group: "homepage",
-    title: "The Sanctuary (Studio Showcase)",
-    placement: "Right column photo in \"The Sanctuary — Built Around the Craft\" section",
+    title: "The Studio (Homepage Showcase)",
+    placement: "Right column photo in \"The Studio — Built Around the Craft\" section",
     recommendedSize: "1200 × 1500 portrait (4:5)",
     aspectClass: "aspect-[4/5]",
     maxDimension: 1600,
