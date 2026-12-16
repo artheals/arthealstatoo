@@ -1464,7 +1464,7 @@ export default function BookingsEngine({
                   {b.adminNotes && (
                     <div className="text-xs text-white/60 bg-white/[0.03] px-4 py-2.5 rounded-xl border border-white/10">
                       <span className="text-[10px] uppercase tracking-widest text-white/40 font-mono mr-2">
-                        Atelier Notes:
+                        Studio Notes:
                       </span>
                       <span>{b.adminNotes}</span>
                     </div>

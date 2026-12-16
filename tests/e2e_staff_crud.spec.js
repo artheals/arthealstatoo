@@ -26,7 +26,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     const testStaffEmail = `e2e.staff.${Date.now()}@example.com`;
     const testStaffPhone = '+977 9800008888';
     const initialDesignation = 'Guest Resident Tattooist';
-    const updatedDesignation = 'Promoted Atelier Director';
+    const updatedDesignation = 'Promoted Studio Director';
 
     // ─── 1. Navigate to Admin and Login ───────────────────────────
     await page.goto(`${baseURL}/admin`);
@@ -39,12 +39,12 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     await expect(passInput).toBeVisible({ timeout: 10000 });
     await passInput.fill(admin.password);
 
-    await page.locator('button:has-text("Sign In to Atelier")').click();
-    await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
+    await page.locator('button:has-text("Sign In to Studio")').click();
+    await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
     // ─── 2. Navigate to "Staff & Team" Tab ────────────────────────
     await clickSidebarTab('Staff & Team');
-    await expect(page.getByRole('heading', { name: /Atelier Staff/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /Studio Staff/i })).toBeVisible({ timeout: 10000 });
 
     // Verify existing staff roster is displayed
     await expect(page.locator('[data-testid^="staff-card-"]').first()).toBeVisible({ timeout: 10000 });
@@ -55,7 +55,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     await onboardBtn.click();
 
     await expect(page.locator('[data-testid="add-staff-modal"]')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /Onboard Atelier Staff/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: /Onboard Studio Staff/i })).toBeVisible({ timeout: 10000 });
 
     // Select Artist Role
     await page.locator('[data-testid="role-select-artist"]').click();
@@ -103,7 +103,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
 
     // Verify card reflected new role and designation
     await expect(staffCard.locator(`text=${updatedDesignation}`)).toBeVisible();
-    await expect(staffCard.locator('text=🛡️ Atelier Admin')).toBeVisible();
+    await expect(staffCard.locator('text=🛡️ Studio Admin')).toBeVisible();
 
     // ─── 6. FILTER: Test Role Filter Tabs ─────────────────────────
     // Click "Admins & Directors" filter
@@ -139,7 +139,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     await archivedViewBtn.click();
 
     // Verify notice banner and archived card
-    await expect(page.locator('text=Archived Atelier Team Directory')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Archived Studio Team Directory')).toBeVisible({ timeout: 10000 });
     const archivedCard = page.locator(`[data-staff-name="${testStaffName}"]`);
     await expect(archivedCard).toBeVisible({ timeout: 10000 });
     await expect(archivedCard.getByText('Archived', { exact: true })).toBeVisible();
@@ -172,7 +172,7 @@ test.describe('Art Heals — Staff Management CRUD E2E Test', () => {
     await confirmActionBtn.click();
 
     // Verify deletion toast
-    await expect(page.locator('text=Staff member permanently removed from atelier roster')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Staff member permanently removed from studio roster')).toBeVisible({ timeout: 10000 });
 
     // Verify clean deletion from roster
     await expect(page.locator(`[data-staff-name="${testStaffName}"]`)).not.toBeVisible();

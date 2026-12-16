@@ -93,10 +93,10 @@ test.describe('Art Heals — Supabase Backend E2E Test Suite', () => {
     await expect(passInput).toBeVisible({ timeout: 10000 });
     await passInput.fill(admin.password);
 
-    await page.locator('button:has-text("Sign In to Atelier")').click();
+    await page.locator('button:has-text("Sign In to Studio")').click();
 
     // Verify authenticated dashboard view
-    await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
     // Navigate to Bookings tab using overview action button
     const openBookingsBtn = page.locator('button:has-text("Open Bookings Engine")');

@@ -576,7 +576,7 @@ export default function EditBookingModal({
               {/* Internal Notes */}
               <div className="space-y-1.5">
                 <label className="text-white/60 text-xs font-medium block">
-                  Atelier Notes &amp; Instructions
+                  Studio Notes &amp; Instructions
                 </label>
                 <input
                   type="text"

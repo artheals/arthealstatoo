@@ -594,7 +594,7 @@ export async function POST(req: Request) {
     if (action === "delete") {
       if (auth.staff.role !== "admin") {
         return NextResponse.json(
-          { error: "Forbidden. Only Atelier Admins can permanently delete bookings." },
+          { error: "Forbidden. Only Studio Admins can permanently delete bookings." },
           { status: 403 }
         );
       }

@@ -132,7 +132,7 @@ export default function HealingProjectsClient({ projects }: HealingProjectsClien
           animate={{ opacity: 1 }}
           className="font-sans text-[10px] tracking-[0.4em] uppercase text-zinc-400"
         >
-          The Atelier Journal
+          The Studio Journal
         </motion.span>
         <motion.h1
           initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}

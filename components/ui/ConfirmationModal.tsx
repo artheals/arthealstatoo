@@ -140,7 +140,7 @@ export default function ConfirmationModal({
                       {title}
                     </h2>
                     <span className="text-[10px] text-white/40 uppercase tracking-widest font-sans">
-                      Atelier Confirmation
+                      Studio Confirmation
                     </span>
                   </div>
                 </div>

@@ -347,7 +347,7 @@ function InquireBookingContent() {
 
             <div className="flex flex-col gap-2">
               <span className="font-sans text-[10px] tracking-[0.4em] uppercase text-emerald-400 font-semibold">
-                Request Received • Atelier Confirmed
+                Request Received • Studio Confirmed
               </span>
               <h1 className="text-4xl md:text-5xl font-serif text-white/95">
                 Session <span className="italic">Requested.</span>

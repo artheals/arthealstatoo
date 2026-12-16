@@ -32,8 +32,8 @@ test.describe('Art Heals — Media & Gallery (Portfolio + Site Visuals) CRUD E2E
     await expect(passInput).toBeVisible({ timeout: 10000 });
     await passInput.fill(admin.password);
 
-    await page.locator('button:has-text("Sign In to Atelier")').click();
-    await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
+    await page.locator('button:has-text("Sign In to Studio")').click();
+    await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
     // 2. Open "Media & Gallery" tab
     await clickSidebarTab('Media & Gallery');

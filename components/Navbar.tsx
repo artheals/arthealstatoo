@@ -233,7 +233,7 @@ export default function Navbar() {
                       Studio
                     </span>
                     <p className="font-sans text-white/50 text-sm leading-relaxed">
-                      {settings?.studioName || "Art Heals Tattoo Atelier"}
+                      {settings?.studioName || "Art Heals Tattoo Studio"}
                       <br />
                       {settings?.address || "Thamel, Kathmandu, Nepal"}
                     </p>

@@ -496,7 +496,7 @@ export default function CustomAdminDashboard() {
         }
         setPasswordInput("");
         await loadData(data.user?.role);
-        showToast(`Welcome back, ${data.user?.name || "Master Atelier"}.`);
+        showToast(`Welcome back, ${data.user?.name || "Studio Admin"}.`);
       } else {
         setAuthError(data.error || "Invalid email or password. Please try again.");
       }
@@ -522,7 +522,7 @@ export default function CustomAdminDashboard() {
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", "/admin");
     }
-    showToast("Signed out of Atelier Dashboard.");
+    showToast("Signed out of Studio Dashboard.");
   };
 
   // 1. Save Studio Settings
@@ -896,7 +896,7 @@ export default function CustomAdminDashboard() {
     setConfirmModal({
       isOpen: true,
       title: "Restore Staff Member",
-      message: `Restore "${name}" back to the active atelier staff roster? They will be able to log in to their workstation and accept studio appointments again.`,
+      message: `Restore "${name}" back to the active studio staff roster? They will be able to log in to their workstation and accept studio appointments again.`,
       variant: "restore",
       confirmText: "Restore to Active",
       onConfirm: async () => {
@@ -945,7 +945,7 @@ export default function CustomAdminDashboard() {
           fd.append("id", id);
           const res = await fetch("/api/admin/staff", { method: "POST", body: fd });
           if (res.ok) {
-            showToast("Staff member permanently removed from atelier roster");
+            showToast("Staff member permanently removed from studio roster");
             await loadData();
           } else {
             const data = await res.json();
@@ -1470,14 +1470,14 @@ export default function CustomAdminDashboard() {
         <div className="flex flex-col items-center gap-4">
           <RefreshCw size={24} className="animate-spin text-white/40" />
           <span className="font-sans text-xs tracking-widest uppercase text-white/30">
-            Checking Atelier Access...
+            Checking Studio Access...
           </span>
         </div>
       </div>
     );
   }
 
-  // 🔒 LUXURY ATELIER PASSCODE LOCK SCREEN
+  // 🔒 STUDIO PASSCODE LOCK SCREEN
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-black text-white flex items-center justify-center p-6 font-sans relative overflow-hidden">
@@ -1492,16 +1492,16 @@ export default function CustomAdminDashboard() {
           transition={{ duration: 0.4, ease: "easeOut" }}
           className="relative z-10 w-full max-w-md bg-zinc-950/90 border border-white/10 p-8 md:p-10 rounded-3xl flex flex-col gap-8 shadow-2xl backdrop-blur-xl"
         >
-          {/* Atelier Brand Header */}
+          {/* Studio Brand Header */}
           <div className="flex flex-col items-center gap-3 text-center">
             <div className="w-16 h-16 relative mb-2 flex items-center justify-center rounded-2xl bg-white/[0.03] border border-white/10 p-3">
               <Image src="/images/branding/logo-mark.png" alt="Art Heals" fill sizes="64px" className="object-contain p-2.5" />
             </div>
             <span className="font-sans text-[9px] tracking-[0.5em] uppercase text-white/40">
-              Art Heals Studio & Atelier
+              Art Heals Tattoo Studio
             </span>
             <h1 className="font-serif text-3xl font-normal">
-              Atelier <span className="italic">Dashboard.</span>
+              Studio <span className="italic">Dashboard.</span>
             </h1>
             <p className="font-sans text-xs text-white/40 leading-relaxed max-w-xs">
               Sign in with your studio or resident artist credentials to manage bookings, clients, and portfolio.
@@ -1592,7 +1592,7 @@ export default function CustomAdminDashboard() {
               ) : (
                 <>
                   <Lock size={15} />
-                  <span>Sign In to Atelier</span>
+                  <span>Sign In to Studio</span>
                 </>
               )}
             </button>
@@ -1766,7 +1766,7 @@ export default function CustomAdminDashboard() {
           <button
             type="button"
             onClick={() => navigateToTab("overview")}
-            title={activeTab !== "overview" ? "Back to All Sections" : "Art Heals Atelier Hub"}
+            title={activeTab !== "overview" ? "Back to All Sections" : "Art Heals Studio Hub"}
             className="flex items-center gap-3.5 text-left group cursor-pointer rounded-xl pr-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
           >
             <div className="w-9 h-9 sm:w-10 sm:h-10 relative shrink-0">
@@ -1774,14 +1774,14 @@ export default function CustomAdminDashboard() {
             </div>
             <div className="flex flex-col">
               <span className="font-serif text-base sm:text-lg tracking-wider font-light text-white group-hover:text-emerald-300 transition-colors">
-                {isArtist ? `Artist Workstation — ${currentUser?.name}` : "Art Heals Atelier"}
+                {isArtist ? `Artist Workstation — ${currentUser?.name}` : "Art Heals Studio"}
               </span>
               <span className="text-[9px] tracking-[0.32em] uppercase text-emerald-400 font-mono flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 {isArtist
                   ? `Resident Artist (${currentUser?.email})`
                   : isAdmin
-                  ? "Authenticated Master Atelier"
+                  ? "Authenticated Studio Admin"
                   : `Studio Manager (${currentUser?.email})`}
               </span>
             </div>
@@ -2020,7 +2020,7 @@ export default function CustomAdminDashboard() {
               <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-white/10">
                 <div className="flex flex-col gap-0.5">
                   <h1 className="text-2xl md:text-3xl font-serif leading-tight">
-                    Welcome back, <span className="italic">Master Atelier.</span>
+                    Welcome back, <span className="italic">Studio Admin.</span>
                   </h1>
                   <p className="text-white/45 font-sans text-xs">
                     Select any studio card below to open it full screen.
@@ -2572,7 +2572,7 @@ export default function CustomAdminDashboard() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex flex-col gap-1.5">
                   <h1 className="text-3xl md:text-5xl font-serif">
-                    Atelier Staff & <span className="italic text-[#C5A059]">Team.</span>
+                    Studio Staff & <span className="italic text-[#C5A059]">Team.</span>
                   </h1>
                   <p className="text-white/50 font-sans text-sm font-light">
                     Manage studio directors, resident tattoo masters, and operational leads. Configured for role-based access.
@@ -2646,7 +2646,7 @@ export default function CustomAdminDashboard() {
 
                 <div className="bg-[#C5A059]/10 border border-[#C5A059]/20 rounded-2xl p-5 flex flex-col justify-between">
                   <span className="text-[11px] font-mono text-[#C5A059] uppercase tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck size={14} /> Atelier Admins
+                    <ShieldCheck size={14} /> Studio Admins
                   </span>
                   <div className="flex items-baseline gap-2 mt-3">
                     <span className="text-3xl font-serif text-white">
@@ -2752,7 +2752,7 @@ export default function CustomAdminDashboard() {
                             : "border-purple-500/40 bg-purple-500/10 text-purple-300";
 
                         const roleBadge =
-                          s.role === "admin" ? "🛡️ Atelier Admin" : s.role === "artist" ? "🎨 Tattoo Master" : "💼 Studio Manager";
+                          s.role === "admin" ? "🛡️ Studio Admin" : s.role === "artist" ? "🎨 Tattoo Master" : "💼 Studio Manager";
 
                         return (
                           <div
@@ -2938,16 +2938,16 @@ export default function CustomAdminDashboard() {
               {/* ─── ARCHIVED STAFF VIEW ─────────────────────────────────────── */}
               {staffRosterView === "archived" && (
                 <div className="flex flex-col gap-6">
-                  {/* Atelier Archival Notice */}
+                  {/* Studio Archival Notice */}
                   <div className="bg-[#C5A059]/10 border border-[#C5A059]/30 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-2xl bg-[#C5A059]/20 border border-[#C5A059]/40 flex items-center justify-center shrink-0">
                         <Archive size={22} className="text-[#C5A059]" />
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <h4 className="font-serif text-lg text-white font-medium">Archived Atelier Team Directory</h4>
+                        <h4 className="font-serif text-lg text-white font-medium">Archived Studio Team Directory</h4>
                         <p className="font-sans text-xs text-white/60 leading-relaxed max-w-3xl">
-                          Staff members on hiatus or former resident masters. Historical bookings, referral commission tracking, and atelier analytics remain 100% preserved in the database.
+                          Staff members on hiatus or former resident masters. Historical bookings, referral commission tracking, and studio analytics remain 100% preserved in the database.
                         </p>
                       </div>
                     </div>

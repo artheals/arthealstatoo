@@ -198,7 +198,7 @@ export default function ArtworkLightbox({
             <div className="flex flex-col gap-1.5 min-w-0">
               <div className="flex items-center flex-wrap gap-2.5">
                 <span className="text-emerald-300 font-sans text-[9px] tracking-[0.3em] uppercase font-bold bg-emerald-950/70 border border-emerald-500/30 px-3 py-1 rounded-full">
-                  {currentItem.category || "Custom Atelier Piece"}
+                  {currentItem.category || "Custom Studio Piece"}
                 </span>
                 {currentItem.artist && (
                   <Link

@@ -144,7 +144,7 @@ export default function SelectedWorksCarousel({
 
         <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
           <span className="truncate">
-            {item.artist ? `by ${item.artist}` : "Art Heals Atelier"}
+            {item.artist ? `by ${item.artist}` : "Art Heals Studio"}
           </span>
           <span className="text-white/55 group-hover:text-white transition-colors shrink-0">
             Inspect
@@ -171,7 +171,7 @@ export default function SelectedWorksCarousel({
               Selected <span className="italic">Works.</span>
             </h2>
             <p className="text-zinc-400 text-sm md:text-base font-light leading-relaxed">
-              Curated pieces from our Kathmandu atelier. Filter by style or tap any tattoo for full resolution.
+              Curated pieces from our Kathmandu studio. Filter by style or tap any tattoo for full resolution.
             </p>
           </div>
 

@@ -221,13 +221,13 @@ export default function EditStaffModal({
               {/* Role Selection Tabs */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Atelier Role & Permission Tier *
+                  Studio Role & Permission Tier *
                 </label>
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
                       { id: "artist", label: "Tattoo Master", desc: "Artist & Appointments", icon: Palette },
-                      { id: "admin", label: "Atelier Admin", desc: "Full Master Access", icon: Shield },
+                      { id: "admin", label: "Studio Admin", desc: "Full Master Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
                   ).map((r) => {
@@ -431,7 +431,7 @@ export default function EditStaffModal({
               {/* Internal Notes */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Confidential Atelier Notes
+                  Confidential Studio Notes
                 </label>
                 <textarea
                   rows={2}

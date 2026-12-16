@@ -438,9 +438,9 @@ export default function EditArtworkModal({
                 <CustomSelect
                   value={artistId}
                   onChange={setArtistId}
-                  placeholder="Art Heals Atelier (Unassigned)"
+                  placeholder="Art Heals Studio (Unassigned)"
                   options={[
-                    { value: "", label: "Art Heals Atelier (Studio Piece)" },
+                    { value: "", label: "Art Heals Studio (Unassigned)" },
                     ...artists.map((a) => ({
                       value: a._id,
                       label: `${a.name} — ${a.specialty}`,

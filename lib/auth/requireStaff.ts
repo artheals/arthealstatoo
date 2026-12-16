@@ -148,7 +148,7 @@ export async function getAuthenticatedStaff(): Promise<{
     role === "admin" ? "/images/branding/logo-mark.png" : "/images/artists/artist-1.png";
   const defaultDesignation =
     role === "admin"
-      ? "Atelier Director & Studio Lead"
+      ? "Studio Director & Lead"
       : role === "manager"
       ? "Studio Operations Manager"
       : "Resident Artist";
@@ -193,7 +193,7 @@ export async function requireStaff(
         response: NextResponse.json(
           {
             error:
-              "This staff account has been archived. Please contact an atelier administrator.",
+              "This staff account has been archived. Please contact a studio administrator.",
           },
           { status: 403 }
         ),
@@ -214,7 +214,7 @@ export async function requireStaff(
       return {
         ok: false,
         response: NextResponse.json(
-          { error: "Forbidden. Account is not registered as atelier staff." },
+          { error: "Forbidden. Account is not registered as studio staff." },
           { status: 403 }
         ),
       };
@@ -233,7 +233,7 @@ export async function requireStaff(
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Forbidden. Insufficient atelier permissions for this action." },
+        { error: "Forbidden. Insufficient studio permissions for this action." },
         { status: 403 }
       ),
     };

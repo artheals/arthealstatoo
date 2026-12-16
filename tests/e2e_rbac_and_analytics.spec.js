@@ -38,7 +38,7 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await expect(passInput).toBeVisible({ timeout: 10000 });
     await passInput.fill(artist.password);
 
-    await page.locator('button:has-text("Sign In to Atelier")').click();
+    await page.locator('button:has-text("Sign In to Studio")').click();
 
     // Verify Artist Workstation Header
     await expect(page.locator(`text=Artist Workstation — ${artist.name}`)).toBeVisible({ timeout: 15000 });
@@ -173,9 +173,9 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     // ─── STEP 4: ADMIN LOGIN & ATTRIBUTION VERIFICATION ────────────
     await page.locator('input[type="email"]').fill(admin.email);
     await page.locator('input[placeholder*="password"]').fill(admin.password);
-    await page.locator('button:has-text("Sign In to Atelier")').click();
+    await page.locator('button:has-text("Sign In to Studio")').click();
 
-    await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
     // ─── STEP 5: VERIFY ANALYTICS & ARTIST LEADERBOARD ────────────
     await page.locator('[data-testid="hub-card-analytics"]').click();

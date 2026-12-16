@@ -191,7 +191,7 @@ export default function AddStaffModal({
                     id="add-staff-modal-title"
                     className="font-serif text-xl text-white font-light"
                   >
-                    Onboard Atelier Staff
+                    Onboard Studio Staff
                   </h3>
                   <p className="text-[11px] font-sans text-white/40 uppercase tracking-wider">
                     Add Master Artist, Admin, or Studio Lead
@@ -222,13 +222,13 @@ export default function AddStaffModal({
               {/* Role Selection Tabs */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Atelier Role & Permission Tier *
+                  Studio Role & Permission Tier *
                 </label>
                 <div className="grid grid-cols-3 gap-3 font-sans">
                   {(
                     [
                       { id: "artist", label: "Tattoo Master", desc: "Artist & Appointments", icon: Palette },
-                      { id: "admin", label: "Atelier Admin", desc: "Full Master Access", icon: Shield },
+                      { id: "admin", label: "Studio Admin", desc: "Full Master Access", icon: Shield },
                       { id: "manager", label: "Studio Manager", desc: "Front Desk & Ops", icon: Briefcase },
                     ] as const
                   ).map((r) => {
@@ -436,7 +436,7 @@ export default function AddStaffModal({
               {/* Internal Studio Notes */}
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-widest text-white/50 mb-2">
-                  Confidential Atelier Notes
+                  Confidential Studio Notes
                 </label>
                 <textarea
                   rows={2}

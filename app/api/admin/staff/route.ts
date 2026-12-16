@@ -132,7 +132,7 @@ export async function POST(req: Request) {
         const remainingAdmins = await countActiveAdminsExcluding(id);
         if (remainingAdmins < 1) {
           return NextResponse.json(
-            { error: "Cannot delete the last active Atelier Admin." },
+            { error: "Cannot delete the last active Studio Admin." },
             { status: 400 }
           );
         }
@@ -187,7 +187,7 @@ export async function POST(req: Request) {
         const remainingAdmins = await countActiveAdminsExcluding(id);
         if (remainingAdmins < 1) {
           return NextResponse.json(
-            { error: "Cannot archive the last active Atelier Admin." },
+            { error: "Cannot archive the last active Studio Admin." },
             { status: 400 }
           );
         }
@@ -372,7 +372,7 @@ export async function POST(req: Request) {
         const remainingAdmins = await countActiveAdminsExcluding(id);
         if (remainingAdmins < 1) {
           return NextResponse.json(
-            { error: "Cannot demote or deactivate the last active Atelier Admin." },
+            { error: "Cannot demote or deactivate the last active Studio Admin." },
             { status: 400 }
           );
         }

@@ -135,7 +135,7 @@ export default function HealingStoriesCarousel({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/10">
           <div className="flex flex-col gap-3 max-w-xl">
             <span className="font-sans text-[10px] sm:text-xs font-semibold tracking-[0.4em] uppercase text-zinc-400">
-              The Atelier Journal
+              The Studio Journal
             </span>
             <h2 className="font-serif text-4xl md:text-5xl lg:text-6xl font-light text-white leading-tight">
               Healing <span className="italic">Projects.</span>

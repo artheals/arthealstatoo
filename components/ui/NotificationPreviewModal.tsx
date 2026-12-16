@@ -451,7 +451,7 @@ export default function NotificationPreviewModal({
                           {studio.studioName}
                         </span>
                         <span className="text-[10px] text-emerald-400">
-                          Verified Atelier Account
+                          Verified Studio Account
                         </span>
                       </div>
                     </div>

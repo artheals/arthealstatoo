@@ -47,8 +47,8 @@ test.describe('Art Heals — Bookings Engine CRUD E2E Test', () => {
     await expect(passInput).toBeVisible({ timeout: 10000 });
     await passInput.fill(admin.password);
 
-    await page.locator('button:has-text("Sign In to Atelier")').click();
-    await expect(page.getByRole('heading', { name: /Master Atelier/i })).toBeVisible({ timeout: 15000 });
+    await page.locator('button:has-text("Sign In to Studio")').click();
+    await expect(page.getByRole('heading', { name: /Studio Admin/i })).toBeVisible({ timeout: 15000 });
 
     // ─── 2. CREATE: Open Manual Entry Modal ───────────────────────
     const manualEntryBtn = page.locator('[data-testid="header-manual-booking-btn"], button:has-text("Manual Entry")').first();

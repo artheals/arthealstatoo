@@ -57,7 +57,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // Verify authenticated user is an active, non-archived atelier staff member.
+    // Verify authenticated user is an active, non-archived studio staff member.
     // Fail closed and immediately revoke session cookies if not authorized.
     const { staff, reason } = await getAuthenticatedStaff();
 
@@ -67,10 +67,10 @@ export async function POST(req: Request) {
 
       const message =
         reason === "archived"
-          ? "This staff account has been archived. Please contact an atelier administrator."
+          ? "This staff account has been archived. Please contact a studio administrator."
           : reason === "inactive"
-          ? "This staff account is currently inactive. Please contact an atelier administrator."
-          : "This account is not authorized to access the Atelier Dashboard.";
+          ? "This staff account is currently inactive. Please contact a studio administrator."
+          : "This account is not authorized to access the Studio Dashboard.";
 
       return NextResponse.json({ error: message }, { status: 403 });
     }

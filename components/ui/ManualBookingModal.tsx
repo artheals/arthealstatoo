@@ -620,7 +620,7 @@ export default function ManualBookingModal({
 
                 <div className="space-y-1.5">
                   <label className="text-white/60 text-xs font-medium block">
-                    Internal Atelier Notes
+                    Internal Studio Notes
                   </label>
                   <input
                     type="text"

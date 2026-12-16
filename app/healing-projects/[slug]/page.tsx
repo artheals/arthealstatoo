@@ -115,7 +115,7 @@ export default async function HealingProjectStoryPage({
         {/* Story Header */}
         <header className="flex flex-col gap-6 mb-10 md:mb-14">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 font-sans text-[10px] tracking-[0.35em] uppercase text-zinc-400">
-            <span>{story.subtitle || "The Atelier Journal"}</span>
+            <span>{story.subtitle || "The Studio Journal"}</span>
             {formattedDate && (
               <>
                 <span aria-hidden="true" className="text-white/20">
