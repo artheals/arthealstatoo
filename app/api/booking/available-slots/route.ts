@@ -58,8 +58,8 @@ export async function GET(req: Request) {
       });
     }
 
-    // 2. Fetch studio schedule, studio-wide calendar blocks & active bookings via server-only admin client
-    const [settingsRes, bookingsRes, studioBlockRes] = await Promise.all([
+    // 2. Fetch studio schedule, approved calendar blocks (studio + per-artist) & active bookings
+    const [settingsRes, bookingsRes, dayBlocksRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
@@ -69,16 +69,20 @@ export async function GET(req: Request) {
         .eq("is_archived", false),
       supabaseAdmin
         .from("calendar_blocks")
-        .select("title, block_type")
+        .select("scope, artist_name, title, block_type, approval_status")
         .eq("block_date", date)
-        .eq("scope", "studio")
-        .in("block_type", ["off", "holiday"])
-        .limit(1)
-        .maybeSingle(),
+        .in("block_type", ["off", "holiday", "convention"]),
     ]);
 
     const settings = settingsRes.data;
-    const studioBlock = studioBlockRes.error ? null : studioBlockRes.data;
+    const approvedBlocks = (dayBlocksRes.error ? [] : dayBlocksRes.data || []).filter(
+      (blk) => !blk.approval_status || blk.approval_status === "approved"
+    );
+    const studioBlock = approvedBlocks.find(
+      (blk) =>
+        blk.scope === "studio" &&
+        (blk.block_type === "off" || blk.block_type === "holiday")
+    );
 
     if (settings?.is_temporarily_closed) {
       return NextResponse.json({
@@ -132,6 +136,25 @@ export async function GET(req: Request) {
     const cutoffMinutes = isToday ? getStudioCurrentMinutes() + SAME_DAY_LEAD_MINUTES : -1;
     const filterBySpecificArtist = isSpecificArtistPreference(requestedArtist);
     const targetArtistKey = normalizeArtistKey(requestedArtist);
+
+    if (filterBySpecificArtist) {
+      const artistBlock = approvedBlocks.find(
+        (blk) =>
+          blk.scope === "artist" &&
+          normalizeArtistKey(blk.artist_name) === targetArtistKey
+      );
+      if (artistBlock) {
+        return NextResponse.json({
+          date,
+          dayOfWeek,
+          artist: requestedArtist,
+          isClosed: true,
+          artistUnavailable: true,
+          reason: `${requestedArtist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Studio Artist".`,
+          slots: [],
+        });
+      }
+    }
 
     const bookingCountsBySlot: Record<string, number> = {};
     const artistBookedSlots = new Set<string>();

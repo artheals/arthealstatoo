@@ -651,6 +651,7 @@ export default function ManualBookingModal({
                   const selectedSet = new Set([requestedDate, ...additionalDates]);
                   const artistKey = normalizeArtistKey(preferredArtist);
                   const matchingBlocks = calendarBlocks.filter((blk) => {
+                    if (blk.approvalStatus === "declined") return false;
                     if (!selectedSet.has(blk.blockDate)) return false;
                     if (blk.scope === "studio") return true;
                     return Boolean(

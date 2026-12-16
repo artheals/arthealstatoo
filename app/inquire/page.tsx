@@ -126,7 +126,7 @@ function InquireBookingContent() {
       .catch(() => {});
   }, [initialArtistParam]);
 
-  // Verify studio is open (not closed weekday / blocked holiday / temp closure) on selectedDate
+  // Verify studio (and selected artist) is available on selectedDate
   useEffect(() => {
     if (!selectedDate) {
       setDayClosedReason(null);
@@ -139,6 +139,9 @@ function InquireBookingContent() {
     setDayClosedReason(null);
 
     const params = new URLSearchParams({ date: selectedDate });
+    if (selectedArtist) {
+      params.set("artist", selectedArtist);
+    }
     fetch(`/api/booking/available-slots?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
@@ -161,7 +164,7 @@ function InquireBookingContent() {
     return () => {
       active = false;
     };
-  }, [selectedDate]);
+  }, [selectedDate, selectedArtist]);
 
   // Revoke object URL on unmount
   useEffect(() => {

@@ -5,6 +5,7 @@ import { requireStaff } from "@/lib/auth/requireStaff";
 import { normalizeArtistKey, shiftDateString } from "@/lib/slots";
 import type {
   CalendarBlock,
+  CalendarBlockApprovalStatus,
   CalendarBlockScope,
   CalendarBlockType,
   Database,
@@ -34,6 +35,10 @@ function isMissingTableError(error: { code?: string; message?: string } | null):
 }
 
 function mapBlockRow(row: CalendarBlockRow): CalendarBlock {
+  const approvalStatus: CalendarBlockApprovalStatus =
+    row.approval_status === "pending" || row.approval_status === "declined"
+      ? row.approval_status
+      : "approved";
   return {
     id: row.id,
     blockDate: row.block_date,
@@ -43,6 +48,10 @@ function mapBlockRow(row: CalendarBlockRow): CalendarBlock {
     blockType: row.block_type,
     title: row.title,
     notes: row.notes || "",
+    approvalStatus,
+    reviewedByStaffId: row.reviewed_by_staff_id ?? null,
+    reviewedAt: row.reviewed_at ?? null,
+    reviewNote: row.review_note || "",
     createdByStaffId: row.created_by_staff_id,
     createdAt: row.created_at,
   };
@@ -122,17 +131,82 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = typeof body.action === "string" ? body.action.trim() : "create";
 
+    if (action === "review") {
+      if (isArtist) {
+        return NextResponse.json(
+          { error: "Only Studio Admin or Manager can approve or decline leave requests." },
+          { status: 403 }
+        );
+      }
+
+      const rawIds = Array.isArray(body.ids)
+        ? body.ids.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        : typeof body.id === "string" && body.id.trim()
+        ? [body.id.trim()]
+        : [];
+      const targetIds = Array.from(new Set(rawIds.map((v) => v.trim())));
+      const decision = typeof body.decision === "string" ? body.decision.trim() : "";
+      const reviewNote =
+        typeof body.reviewNote === "string" ? body.reviewNote.trim().slice(0, 240) : "";
+
+      if (targetIds.length === 0) {
+        return NextResponse.json(
+          { error: "At least one calendar block ID is required." },
+          { status: 400 }
+        );
+      }
+      if (decision !== "approved" && decision !== "declined") {
+        return NextResponse.json(
+          { error: "Decision must be either 'approved' or 'declined'." },
+          { status: 400 }
+        );
+      }
+
+      const { data: updated, error: updateErr } = await supabaseAdmin
+        .from("calendar_blocks")
+        .update({
+          approval_status: decision,
+          reviewed_by_staff_id: auth.staff.id,
+          reviewed_at: new Date().toISOString(),
+          review_note: reviewNote,
+        })
+        .in("id", targetIds)
+        .select("*");
+
+      if (updateErr) {
+        if (isMissingTableError(updateErr)) {
+          return NextResponse.json(
+            { error: "Calendar blocks table not migrated yet." },
+            { status: 400 }
+          );
+        }
+        throw new Error(updateErr.message);
+      }
+
+      revalidatePath("/admin");
+      revalidatePath("/inquire");
+      return NextResponse.json({
+        success: true,
+        blocks: (updated || []).map(mapBlockRow),
+      });
+    }
+
     if (action === "delete") {
-      const id = typeof body.id === "string" ? body.id.trim() : "";
-      if (!id) {
+      const rawIds = Array.isArray(body.ids)
+        ? body.ids.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        : typeof body.id === "string" && body.id.trim()
+        ? [body.id.trim()]
+        : [];
+      const targetIds = Array.from(new Set(rawIds.map((v) => v.trim())));
+
+      if (targetIds.length === 0) {
         return NextResponse.json({ error: "Block ID is required" }, { status: 400 });
       }
 
-      const { data: existing, error: lookupErr } = await supabaseAdmin
+      const { data: existingRows, error: lookupErr } = await supabaseAdmin
         .from("calendar_blocks")
         .select("*")
-        .eq("id", id)
-        .maybeSingle();
+        .in("id", targetIds);
 
       if (lookupErr) {
         if (isMissingTableError(lookupErr)) {
@@ -144,20 +218,23 @@ export async function POST(req: Request) {
         throw new Error(lookupErr.message);
       }
 
-      if (!existing) {
+      if (!existingRows || existingRows.length === 0) {
         return NextResponse.json({ error: "Calendar block not found" }, { status: 404 });
       }
 
       if (isArtist) {
         const myArtistKey = normalizeArtistKey(auth.staff.artistName || auth.staff.name);
-        const ownsBlock =
-          existing.scope === "artist" &&
-          ((auth.staff.artistId && existing.artist_id === auth.staff.artistId) ||
-            (myArtistKey && normalizeArtistKey(existing.artist_name) === myArtistKey) ||
-            existing.created_by_staff_id === auth.staff.id);
-        if (!ownsBlock) {
+        const unauthorized = existingRows.some((existing) => {
+          const ownsBlock =
+            existing.scope === "artist" &&
+            ((auth.staff.artistId && existing.artist_id === auth.staff.artistId) ||
+              (myArtistKey && normalizeArtistKey(existing.artist_name) === myArtistKey) ||
+              existing.created_by_staff_id === auth.staff.id);
+          return !ownsBlock;
+        });
+        if (unauthorized) {
           return NextResponse.json(
-            { error: "You can only remove your own off-day or convention blocks." },
+            { error: "You can only remove your own off-day or holiday requests." },
             { status: 403 }
           );
         }
@@ -166,13 +243,13 @@ export async function POST(req: Request) {
       const { error: deleteErr } = await supabaseAdmin
         .from("calendar_blocks")
         .delete()
-        .eq("id", id);
+        .in("id", targetIds);
 
       if (deleteErr) throw new Error(deleteErr.message);
 
       revalidatePath("/admin");
       revalidatePath("/inquire");
-      return NextResponse.json({ success: true, id });
+      return NextResponse.json({ success: true, id: targetIds[0], ids: targetIds });
     }
 
     if (action === "create") {
@@ -243,6 +320,7 @@ export async function POST(req: Request) {
       }
 
       const dates = expandDateRange(startDate, endDate);
+      const approvalStatus: CalendarBlockApprovalStatus = isArtist ? "pending" : "approved";
       const insertRows: Database["public"]["Tables"]["calendar_blocks"]["Insert"][] =
         dates.map((blockDate) => ({
           block_date: blockDate,
@@ -252,6 +330,10 @@ export async function POST(req: Request) {
           block_type: blockType,
           title,
           notes,
+          approval_status: approvalStatus,
+          reviewed_by_staff_id: isArtist ? null : auth.staff.id,
+          reviewed_at: isArtist ? null : new Date().toISOString(),
+          review_note: "",
           created_by_staff_id: auth.staff.id,
         }));
 

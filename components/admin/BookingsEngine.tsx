@@ -100,10 +100,17 @@ interface BookingsEngineProps {
   isAdmin: boolean;
   isArtist: boolean;
   currentArtistName?: string;
+  initialArtistFilter?: string;
   isUpdatingBooking: string | null;
   onOpenManualBooking: (prefill?: ManualBookingPrefill) => void;
   onOpenBlockModal: (prefill?: { date?: string; artistName?: string }) => void;
   onDeleteBlock: (blockId: string) => Promise<void>;
+  onDeleteBlocks?: (blockIds: string[]) => Promise<void>;
+  onReviewBlock?: (
+    blockIds: string[],
+    decision: "approved" | "declined",
+    reviewNote?: string
+  ) => Promise<void>;
   onAddSettlementEntry: (entry: {
     entryMonth: string;
     artistName: string;
@@ -165,10 +172,13 @@ export default function BookingsEngine({
   isAdmin,
   isArtist,
   currentArtistName,
+  initialArtistFilter,
   isUpdatingBooking,
   onOpenManualBooking,
   onOpenBlockModal,
   onDeleteBlock,
+  onDeleteBlocks,
+  onReviewBlock,
   onAddSettlementEntry,
   onDeleteSettlementEntry,
   onUpdateStatus,
@@ -544,7 +554,9 @@ export default function BookingsEngine({
     const pendingCount = dayActive.filter((b) => b.status === "pending" || !b.status).length;
     const holdCount = dayActive.filter((b) => b.status === "hold").length;
     const confirmedCount = dayActive.filter((b) => b.status === "confirmed").length;
-    const dayBlocks = calendarBlocks.filter((blk) => blk.blockDate === scheduleDate);
+    const dayBlocks = calendarBlocks.filter(
+      (blk) => blk.blockDate === scheduleDate && blk.approvalStatus !== "declined"
+    );
 
     return {
       totalActive: dayActive.length,
@@ -702,6 +714,7 @@ export default function BookingsEngine({
           isAdmin={isAdmin}
           isArtist={isArtist}
           currentArtistName={currentArtistName}
+          initialArtistFilter={initialArtistFilter}
           onSelectDaySchedule={(date) => {
             setScheduleDate(date);
             setViewMode("schedule");
@@ -709,6 +722,8 @@ export default function BookingsEngine({
           onOpenManualBooking={onOpenManualBooking}
           onOpenBlockModal={onOpenBlockModal}
           onDeleteBlock={onDeleteBlock}
+          onDeleteBlocks={onDeleteBlocks}
+          onReviewBlock={onReviewBlock}
           onRequestConfirm={onRequestConfirm}
           onCompleteSession={onCompleteSession}
           onEditBooking={onEditBooking}
@@ -822,40 +837,43 @@ export default function BookingsEngine({
             <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {dayScheduleData.dayBlocks.map((blk) => (
-                  <span
-                    key={blk.id}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-sans ${
-                      blk.scope === "studio" || blk.blockType === "holiday"
-                        ? "bg-rose-500/15 border-rose-500/35 text-rose-200"
-                        : "bg-purple-500/15 border-purple-500/35 text-purple-200"
-                    }`}
-                  >
-                    <CalendarOff size={13} />
-                    <span>
-                      <strong>
-                        {blk.scope === "studio" ? "Studio" : blk.artistName || "Artist"}:
-                      </strong>{" "}
-                      {blk.title}
-                      {blk.notes ? ` (${blk.notes})` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${blk.title}`}
-                      onClick={() => void onDeleteBlock(blk.id)}
-                      className="opacity-70 hover:opacity-100 cursor-pointer"
+                    <span
+                      key={blk.id}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-sans ${
+                        blk.approvalStatus === "pending"
+                          ? "bg-amber-500/15 border-amber-400/45 border-dashed text-amber-200"
+                          : blk.scope === "studio" || blk.blockType === "holiday"
+                          ? "bg-rose-500/15 border-rose-500/35 text-rose-200"
+                          : "bg-purple-500/15 border-purple-500/35 text-purple-200"
+                      }`}
                     >
-                      <X size={12} />
-                    </button>
-                  </span>
+                      <CalendarOff size={13} />
+                      <span>
+                        <strong>
+                          {blk.scope === "studio" ? "Studio" : blk.artistName || "Artist"}:
+                        </strong>{" "}
+                        {blk.approvalStatus === "pending" ? "Pending · " : ""}
+                        {blk.title}
+                        {blk.notes ? ` (${blk.notes})` : ""}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${blk.title}`}
+                        onClick={() => void onDeleteBlock(blk.id)}
+                        className="opacity-70 hover:opacity-100 cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => onOpenBlockModal({ date: scheduleDate })}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-sans uppercase tracking-wider text-white/75 hover:text-white cursor-pointer"
-              >
-                + Add Off / Holiday
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenBlockModal({ date: scheduleDate })}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-sans uppercase tracking-wider text-white/75 hover:text-white cursor-pointer"
+                >
+                  {isArtist ? "+ Apply Leave" : "+ Add Off / Holiday"}
+                </button>
             </div>
           )}
 

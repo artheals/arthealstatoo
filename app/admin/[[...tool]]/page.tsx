@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Clock,
   CalendarCheck,
+  CalendarOff,
   Lock,
   Mail,
   Eye,
@@ -59,6 +60,7 @@ import { normalizeSelectedWorksLimit } from "@/lib/selected-works";
 import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/ConfirmationModal";
 import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import BookingsEngine from "@/components/admin/BookingsEngine";
+import StudioBookingCalendar from "@/components/admin/StudioBookingCalendar";
 import EmailAutomationCard from "@/components/admin/EmailAutomationCard";
 import {
   AdminCardHubGrid,
@@ -207,6 +209,7 @@ export default function CustomAdminDashboard() {
   const [healingProjects, setHealingProjects] = useState<HealingProject[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [calendarBlocks, setCalendarBlocks] = useState<CalendarBlock[]>([]);
+  const [calendarArtistFocus, setCalendarArtistFocus] = useState<string | undefined>(undefined);
   const [settlementEntries, setSettlementEntries] = useState<SettlementEntry[]>([]);
   const [completingBooking, setCompletingBooking] = useState<Booking | null>(null);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
@@ -311,6 +314,9 @@ export default function CustomAdminDashboard() {
   const navigateToTab = useCallback(
     (nextTab: AdminTabId, options?: { replace?: boolean }) => {
       const safeTab = sanitizeTabForRole(nextTab, currentUserRoleRef.current);
+      if (safeTab !== "bookings") {
+        setCalendarArtistFocus(undefined);
+      }
       setActiveTab(safeTab);
       if (typeof window !== "undefined") {
         const nextUrl =
@@ -547,6 +553,7 @@ export default function CustomAdminDashboard() {
     setCurrentUser(null);
     setBookings([]);
     setCalendarBlocks([]);
+    setCalendarArtistFocus(undefined);
     setSettlementEntries([]);
     setCompletingBooking(null);
     setStaffList([]);
@@ -1658,19 +1665,29 @@ export default function CustomAdminDashboard() {
     []
   );
 
-  const handleDeleteCalendarBlock = useCallback(
-    async (blockId: string) => {
+  const pendingLeaveCount = calendarBlocks.filter(
+    (blk) => blk.scope === "artist" && blk.approvalStatus === "pending"
+  ).length;
+
+  const handleDeleteCalendarBlocks = useCallback(
+    async (blockIds: string[]) => {
+      if (blockIds.length === 0) return;
+      const idSet = new Set(blockIds);
       const previous = calendarBlocks;
-      setCalendarBlocks((prev) => prev.filter((blk) => blk.id !== blockId));
+      setCalendarBlocks((prev) => prev.filter((blk) => !idSet.has(blk.id)));
       try {
         const res = await fetch("/api/admin/calendar-blocks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "delete", id: blockId }),
+          body: JSON.stringify({ action: "delete", ids: blockIds }),
         });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success) {
-          showToast("Removed calendar block.");
+          showToast(
+            blockIds.length > 1
+              ? `Removed ${blockIds.length}-day leave entry.`
+              : "Removed calendar block."
+          );
         } else {
           setCalendarBlocks(previous);
           showToast(data?.error || "Failed to remove calendar block");
@@ -1681,6 +1698,54 @@ export default function CustomAdminDashboard() {
       }
     },
     [calendarBlocks, showToast]
+  );
+
+  const handleDeleteCalendarBlock = useCallback(
+    async (blockId: string) => {
+      await handleDeleteCalendarBlocks([blockId]);
+    },
+    [handleDeleteCalendarBlocks]
+  );
+
+  const handleReviewCalendarBlocks = useCallback(
+    async (
+      blockIds: string[],
+      decision: "approved" | "declined",
+      reviewNote?: string
+    ) => {
+      if (blockIds.length === 0) return;
+      try {
+        const res = await fetch("/api/admin/calendar-blocks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "review",
+            ids: blockIds,
+            decision,
+            reviewNote: reviewNote || "",
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && Array.isArray(data.blocks)) {
+          const updatedMap = new Map<string, CalendarBlock>(
+            data.blocks.map((b: CalendarBlock) => [b.id, b])
+          );
+          setCalendarBlocks((prev) =>
+            prev.map((blk) => updatedMap.get(blk.id) ?? blk)
+          );
+          showToast(
+            decision === "approved"
+              ? `Leave approved (${blockIds.length} ${blockIds.length === 1 ? "day" : "days"}) — public calendar synced.`
+              : `Leave request declined.`
+          );
+        } else {
+          showToast(data?.error || "Failed to update leave request");
+        }
+      } catch {
+        showToast("Network error updating leave request");
+      }
+    },
+    [showToast]
   );
 
   // Restrict tabs by role (Artist: overview/bookings; Manager: no staff/settings)
@@ -1867,12 +1932,17 @@ export default function CustomAdminDashboard() {
           group: "operations",
           icon: CalendarCheck,
           badgeText:
-            pendingBookingsCount > 0
+            pendingBookingsCount > 0 && pendingLeaveCount > 0
+              ? `${pendingBookingsCount} Pending · ${pendingLeaveCount} Leave`
+              : pendingLeaveCount > 0
+              ? `${pendingLeaveCount} Leave Req`
+              : pendingBookingsCount > 0
               ? `${pendingBookingsCount} Pending`
               : `${confirmedBookingsCount} Confirmed`,
-          badgeTone: pendingBookingsCount > 0 ? "amber" : "emerald",
+          badgeTone:
+            pendingBookingsCount > 0 || pendingLeaveCount > 0 ? "amber" : "emerald",
           accentTone: "emerald",
-          highlight: pendingBookingsCount > 0,
+          highlight: pendingBookingsCount > 0 || pendingLeaveCount > 0,
         },
         {
           id: "analytics",
@@ -2082,15 +2152,26 @@ export default function CustomAdminDashboard() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="artist-workstation-book-btn"
-                  onClick={() => setIsManualBookingOpen(true)}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-black px-7 py-4 rounded-2xl font-sans text-xs tracking-wider uppercase font-bold flex items-center gap-2.5 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer shrink-0 hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  <Sparkles size={16} strokeWidth={2.5} />
-                  <span>Book Client</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="artist-workstation-leave-btn"
+                    onClick={() => openBlockModal()}
+                    className="min-h-[48px] bg-white/5 hover:bg-white/10 text-white border border-white/15 px-5 py-3 rounded-2xl font-sans text-xs tracking-wider uppercase font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <CalendarOff size={15} className="text-rose-300" />
+                    <span>Apply Off / Holiday</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="artist-workstation-book-btn"
+                    onClick={() => setIsManualBookingOpen(true)}
+                    className="min-h-[48px] bg-emerald-500 hover:bg-emerald-400 text-black px-7 py-3.5 rounded-2xl font-sans text-xs tracking-wider uppercase font-bold flex items-center gap-2.5 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+                  >
+                    <Sparkles size={16} strokeWidth={2.5} />
+                    <span>Book Client</span>
+                  </button>
+                </div>
               </div>
 
               {/* Personal Performance Bento */}
@@ -2140,13 +2221,15 @@ export default function CustomAdminDashboard() {
                 </div>
               </div>
 
-              {/* Personal Client Booking Ledger */}
-              <div className="bg-white/[0.02] border border-white/10 rounded-3xl p-6 md:p-8 flex flex-col gap-6">
+              {/* Personal Month Calendar & Leave Tracker (Front-and-Center for Resident Artists) */}
+              <div className="flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                   <div>
-                    <h3 className="font-serif text-2xl text-white">My Client Appointments</h3>
-                    <p className="text-white/40 text-xs font-sans">
-                      Appointments attributed to your referral identity ({currentUser?.email})
+                    <h2 className="font-serif text-2xl md:text-3xl text-white">
+                      My Studio <span className="italic">Calendar &amp; Leave.</span>
+                    </h2>
+                    <p className="text-white/45 text-xs font-sans">
+                      View your monthly schedule (AD + Nepali BS), log clients, and apply for off-days, holidays, or conventions.
                     </p>
                   </div>
                   <button
@@ -2156,7 +2239,49 @@ export default function CustomAdminDashboard() {
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-mono uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <CalendarCheck size={14} />
-                    <span>Open My Bookings ({activeBookings.length})</span>
+                    <span>Day Schedule, List &amp; Payouts ({activeBookings.length})</span>
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+
+                <StudioBookingCalendar
+                  bookings={scopedBookings}
+                  artists={artists}
+                  calendarBlocks={calendarBlocks}
+                  closedDays={settings.closedDays}
+                  blockedDates={settings.blockedDates}
+                  isAdmin={false}
+                  isArtist={true}
+                  currentArtistName={currentUser?.name}
+                  onSelectDaySchedule={() => navigateToTab("bookings")}
+                  onOpenManualBooking={openManualBooking}
+                  onOpenBlockModal={openBlockModal}
+                  onDeleteBlock={handleDeleteCalendarBlock}
+                  onDeleteBlocks={handleDeleteCalendarBlocks}
+                  onRequestConfirm={setConfirmingBooking}
+                  onCompleteSession={setCompletingBooking}
+                  onEditBooking={(b) => {
+                    setEditingBooking(b);
+                    setIsEditBookingOpen(true);
+                  }}
+                />
+              </div>
+
+              {/* Personal Client Booking Ledger */}
+              <div className="bg-white/[0.02] border border-white/10 rounded-3xl p-6 md:p-8 flex flex-col gap-6">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div>
+                    <h3 className="font-serif text-2xl text-white">Recent Client Appointments</h3>
+                    <p className="text-white/40 text-xs font-sans">
+                      Appointments attributed to your referral identity ({currentUser?.email})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab("bookings")}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-mono uppercase tracking-wider text-white/80 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>View All ({activeBookings.length})</span>
                     <ArrowRight size={13} />
                   </button>
                 </div>
@@ -3481,6 +3606,28 @@ export default function CustomAdminDashboard() {
                           </div>
                           {art.bio && <p className="font-sans text-xs text-white/60 font-light line-clamp-3">{art.bio}</p>}
                           {art.instagram && <span className="font-sans text-[10px] text-white/30">{art.instagram}</span>}
+                          <div className="pt-3 mt-auto border-t border-white/10 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCalendarArtistFocus(art.name);
+                                navigateToTab("bookings");
+                              }}
+                              className="min-h-[38px] flex-1 px-3 py-2 rounded-xl bg-white/5 hover:bg-[#C5A059] text-white/80 hover:text-black border border-white/15 hover:border-[#C5A059] text-[11px] font-sans uppercase tracking-wider font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <CalendarCheck size={13} />
+                              <span>View Calendar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openBlockModal({ artistName: art.name })}
+                              className="min-h-[38px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 text-[11px] font-sans uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                              title={`Mark off-day or holiday for ${art.name}`}
+                            >
+                              <CalendarOff size={13} className="text-rose-300" />
+                              <span>Off / Leave</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -3854,10 +4001,13 @@ export default function CustomAdminDashboard() {
               isAdmin={isAdmin}
               isArtist={isArtist}
               currentArtistName={currentUser?.name}
+              initialArtistFilter={calendarArtistFocus}
               isUpdatingBooking={isUpdatingBooking}
               onOpenManualBooking={openManualBooking}
               onOpenBlockModal={openBlockModal}
               onDeleteBlock={handleDeleteCalendarBlock}
+              onDeleteBlocks={handleDeleteCalendarBlocks}
+              onReviewBlock={handleReviewCalendarBlocks}
               onAddSettlementEntry={handleAddSettlementEntry}
               onDeleteSettlementEntry={handleDeleteSettlementEntry}
               onUpdateStatus={handleUpdateBookingStatus}
@@ -3986,8 +4136,15 @@ export default function CustomAdminDashboard() {
         onSuccess={(createdBlocks) => {
           if (createdBlocks.length > 0) {
             setCalendarBlocks((prev) => [...prev, ...createdBlocks]);
+            const isPendingSubmission = createdBlocks.some(
+              (blk) => blk.approvalStatus === "pending"
+            );
             showToast(
-              createdBlocks.length > 1
+              isPendingSubmission
+                ? createdBlocks.length > 1
+                  ? `Leave request (${createdBlocks.length} days) submitted for Admin approval.`
+                  : `"${createdBlocks[0].title}" request submitted for Admin approval.`
+                : createdBlocks.length > 1
                 ? `Added "${createdBlocks[0].title}" across ${createdBlocks.length} days on calendar.`
                 : `Added "${createdBlocks[0].title}" to studio calendar.`
             );
@@ -3996,6 +4153,7 @@ export default function CustomAdminDashboard() {
         initialDate={blockModalPrefill?.date}
         initialArtistName={blockModalPrefill?.artistName}
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
+        existingBookings={scopedBookings}
         isArtist={isArtist}
         currentUser={currentUser}
       />

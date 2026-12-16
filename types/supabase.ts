@@ -320,6 +320,10 @@ export interface Database {
           block_type: "off" | "holiday" | "convention" | "partial";
           title: string;
           notes: string;
+          approval_status?: "approved" | "pending" | "declined";
+          reviewed_by_staff_id?: string | null;
+          reviewed_at?: string | null;
+          review_note?: string;
           created_by_staff_id: string | null;
           created_at: string;
         };
@@ -332,6 +336,10 @@ export interface Database {
           block_type?: "off" | "holiday" | "convention" | "partial";
           title?: string;
           notes?: string;
+          approval_status?: "approved" | "pending" | "declined";
+          reviewed_by_staff_id?: string | null;
+          reviewed_at?: string | null;
+          review_note?: string;
           created_by_staff_id?: string | null;
           created_at?: string;
         };
@@ -505,6 +513,7 @@ export interface SettlementEntry {
 
 export type CalendarBlockScope = "studio" | "artist";
 export type CalendarBlockType = "off" | "holiday" | "convention" | "partial";
+export type CalendarBlockApprovalStatus = "approved" | "pending" | "declined";
 
 export interface CalendarBlock {
   id: string;
@@ -515,6 +524,10 @@ export interface CalendarBlock {
   blockType: CalendarBlockType;
   title: string;
   notes?: string;
+  approvalStatus: CalendarBlockApprovalStatus;
+  reviewedByStaffId?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string;
   createdByStaffId?: string | null;
   createdAt?: string;
 }

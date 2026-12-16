@@ -125,8 +125,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Validate studio open schedule, studio calendar blocks, valid slot, same-day cutoff & capacity
-    const [settingsRes, existingRes, studioBlockRes] = await Promise.all([
+    // 2. Validate studio open schedule, approved calendar blocks (studio + per-artist), valid slot, same-day cutoff & capacity
+    const [settingsRes, existingRes, dayBlocksRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
@@ -136,16 +136,20 @@ export async function POST(req: Request) {
         .eq("is_archived", false),
       supabaseAdmin
         .from("calendar_blocks")
-        .select("title, block_type")
+        .select("scope, artist_name, title, block_type, approval_status")
         .eq("block_date", requestedDate)
-        .eq("scope", "studio")
-        .in("block_type", ["off", "holiday"])
-        .limit(1)
-        .maybeSingle(),
+        .in("block_type", ["off", "holiday", "convention"]),
     ]);
 
     const settings = settingsRes.data;
-    const studioBlock = studioBlockRes.error ? null : studioBlockRes.data;
+    const approvedBlocks = (dayBlocksRes.error ? [] : dayBlocksRes.data || []).filter(
+      (blk) => !blk.approval_status || blk.approval_status === "approved"
+    );
+    const studioBlock = approvedBlocks.find(
+      (blk) =>
+        blk.scope === "studio" &&
+        (blk.block_type === "off" || blk.block_type === "holiday")
+    );
 
     if (settings?.is_temporarily_closed) {
       return NextResponse.json(
@@ -178,6 +182,23 @@ export async function POST(req: Request) {
         { error: `Studio is regularly closed on ${dayOfWeek}s.` },
         { status: 409 }
       );
+    }
+
+    if (isSpecificArtistPreference(artist)) {
+      const targetArtistKey = normalizeArtistKey(artist);
+      const artistBlock = approvedBlocks.find(
+        (blk) =>
+          blk.scope === "artist" &&
+          normalizeArtistKey(blk.artist_name) === targetArtistKey
+      );
+      if (artistBlock) {
+        return NextResponse.json(
+          {
+            error: `${artist} is away on this date (${artistBlock.title}). Please choose another date or select "Any Studio Artist".`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // Only enforce fixed clock-slot validation & chair capacity when an explicit time slot is requested.

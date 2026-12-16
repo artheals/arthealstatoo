@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -11,14 +11,20 @@ import {
   Building2,
   User,
   AlertCircle,
+  AlertTriangle,
   Check,
 } from "lucide-react";
 import type {
+  Booking,
   CalendarBlock,
   CalendarBlockScope,
   CalendarBlockType,
 } from "@/types/supabase";
-import { getStudioDateString, shiftDateString } from "@/lib/slots";
+import {
+  getStudioDateString,
+  normalizeArtistKey,
+  shiftDateString,
+} from "@/lib/slots";
 import { formatBsFull } from "@/lib/nepali-date";
 
 interface CalendarBlockModalProps {
@@ -28,6 +34,7 @@ interface CalendarBlockModalProps {
   initialDate?: string;
   initialArtistName?: string;
   artists: { id: string; name: string }[];
+  existingBookings?: Booking[];
   isArtist: boolean;
   currentUser?: {
     name: string;
@@ -96,6 +103,7 @@ export default function CalendarBlockModal({
   initialDate,
   initialArtistName,
   artists,
+  existingBookings = [],
   isArtist,
   currentUser,
 }: CalendarBlockModalProps) {
@@ -171,6 +179,26 @@ export default function CalendarBlockModal({
 
   const rangeDays = countRangeDays(startDate, endDate);
 
+  // Detect any active client bookings overlapping the requested off-day / holiday range
+  const conflictingBookings = useMemo(() => {
+    if (!startDate || existingBookings.length === 0) return [];
+    const targetDates = new Set<string>();
+    let cursor = startDate;
+    for (let i = 0; i < rangeDays; i++) {
+      targetDates.add(cursor);
+      cursor = shiftDateString(cursor, 1);
+    }
+
+    const artistKey = normalizeArtistKey(selectedArtistName || currentUser?.name);
+    return existingBookings.filter((b) => {
+      if (b.isArchived === true) return false;
+      if (b.status === "cancelled" || b.status === "completed") return false;
+      if (!b.requestedDate || !targetDates.has(b.requestedDate)) return false;
+      if (scope === "studio") return true;
+      return Boolean(artistKey && normalizeArtistKey(b.preferredArtist) === artistKey);
+    });
+  }, [startDate, rangeDays, existingBookings, scope, selectedArtistName, currentUser?.name]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -244,10 +272,12 @@ export default function CalendarBlockModal({
                     id="calendar-block-modal-title"
                     className="font-serif text-xl text-white font-light"
                   >
-                    Mark Off Day or Holiday
+                    {isArtist ? "Apply for Off-Day / Holiday" : "Mark Off Day or Holiday"}
                   </h2>
                   <p className="text-[11px] font-sans text-white/45">
-                    Block artist off-days, conventions, or studio festivals like Tihar
+                    {isArtist
+                      ? "Request personal leave, festival days, or conventions (sent to Admin for approval)"
+                      : "Block artist off-days, conventions, or studio festivals like Tihar"}
                   </p>
                 </div>
               </div>
@@ -463,6 +493,50 @@ export default function CalendarBlockModal({
                 </div>
               </div>
 
+              {conflictingBookings.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-100 flex items-start gap-2.5 leading-relaxed">
+                  <AlertTriangle size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-semibold text-amber-300">
+                      {conflictingBookings.length} active client session
+                      {conflictingBookings.length === 1 ? "" : "s"} on{" "}
+                      {rangeDays > 1 ? "these dates" : "this date"}:
+                    </div>
+                    <div className="flex flex-col gap-0.5 text-[11px] text-amber-100/85">
+                      {conflictingBookings.slice(0, 4).map((b) => (
+                        <span key={b._id}>
+                          • {b.requestedDate}: <strong>{b.clientName}</strong> (
+                          {b.status || "pending"}
+                          {b.preferredArtist ? ` · ${b.preferredArtist}` : ""})
+                        </span>
+                      ))}
+                      {conflictingBookings.length > 4 && (
+                        <span className="text-amber-200/70">
+                          +{conflictingBookings.length - 4} more session(s)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-amber-200/75 pt-0.5">
+                      {isArtist
+                        ? "You can still submit — Studio Admin will review and help coordinate rescheduling if needed."
+                        : "Consider rescheduling these clients before finalizing the closure."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {isArtist && (
+                <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/15 text-xs text-white/75 flex items-start gap-2.5 leading-relaxed">
+                  <Clock size={14} className="text-[#C5A059] shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-white">Approval Workflow:</strong> Your request will
+                    show as <strong className="text-amber-300">Pending Approval</strong> until
+                    Studio Admin approves it. Once approved, online bookings for you on{" "}
+                    {rangeDays > 1 ? `these ${rangeDays} dates` : "this date"} pause automatically.
+                  </span>
+                </div>
+              )}
+
               {scope === "studio" && (blockType === "off" || blockType === "holiday") && (
                 <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 leading-relaxed">
                   <strong>Heads up:</strong> Marking a whole-studio holiday or closure will also pause online client booking requests on{" "}
@@ -489,7 +563,13 @@ export default function CalendarBlockModal({
                   <Check size={14} />
                   <span>
                     {saving
-                      ? "Saving..."
+                      ? isArtist
+                        ? "Submitting..."
+                        : "Saving..."
+                      : isArtist
+                      ? rangeDays > 1
+                        ? `Submit ${rangeDays}-Day Request`
+                        : "Submit Leave Request"
                       : rangeDays > 1
                       ? `Save ${rangeDays} Days`
                       : "Save to Calendar"}

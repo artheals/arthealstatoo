@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,6 +9,8 @@ import {
   CalendarDays,
   Clock,
   CheckCircle2,
+  XCircle,
+  AlertTriangle,
   Edit3,
   Trash2,
   CopyPlus,
@@ -48,6 +50,7 @@ interface StudioBookingCalendarProps {
   isAdmin: boolean;
   isArtist: boolean;
   currentArtistName?: string;
+  initialArtistFilter?: string;
   onSelectDaySchedule: (date: string) => void;
   onOpenManualBooking: (prefill?: {
     date?: string;
@@ -62,6 +65,12 @@ interface StudioBookingCalendarProps {
   }) => void;
   onOpenBlockModal: (prefill?: { date?: string; artistName?: string }) => void;
   onDeleteBlock: (blockId: string) => Promise<void>;
+  onDeleteBlocks?: (blockIds: string[]) => Promise<void>;
+  onReviewBlock?: (
+    blockIds: string[],
+    decision: "approved" | "declined",
+    reviewNote?: string
+  ) => Promise<void>;
   onRequestConfirm: (booking: Booking) => void;
   onCompleteSession: (booking: Booking) => void;
   onEditBooking: (booking: Booking) => void;
@@ -125,7 +134,77 @@ function sortDayBookings(list: Booking[]): Booking[] {
   });
 }
 
+interface LeaveRequestGroup {
+  key: string;
+  ids: string[];
+  artistName: string;
+  blockType: CalendarBlock["blockType"];
+  title: string;
+  notes: string;
+  approvalStatus: CalendarBlock["approvalStatus"];
+  reviewNote: string;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+}
+
+function groupLeaveRequests(blocks: CalendarBlock[]): LeaveRequestGroup[] {
+  const sorted = [...blocks].sort((a, b) => {
+    const artistCmp = (a.artistName || "").localeCompare(b.artistName || "");
+    if (artistCmp !== 0) return artistCmp;
+    const statusCmp = (a.approvalStatus || "approved").localeCompare(
+      b.approvalStatus || "approved"
+    );
+    if (statusCmp !== 0) return statusCmp;
+    const titleCmp = a.title.localeCompare(b.title);
+    if (titleCmp !== 0) return titleCmp;
+    return a.blockDate.localeCompare(b.blockDate);
+  });
+
+  const groups: LeaveRequestGroup[] = [];
+  for (const blk of sorted) {
+    const status = blk.approvalStatus || "approved";
+    const last = groups[groups.length - 1];
+    const isConsecutive =
+      last &&
+      normalizeArtistKey(last.artistName) === normalizeArtistKey(blk.artistName) &&
+      last.blockType === blk.blockType &&
+      last.title === blk.title &&
+      last.approvalStatus === status &&
+      (blk.blockDate === last.endDate || blk.blockDate === shiftDateString(last.endDate, 1));
+
+    if (isConsecutive) {
+      last.ids.push(blk.id);
+      if (!last.dates.includes(blk.blockDate)) {
+        last.dates.push(blk.blockDate);
+      }
+      last.endDate = blk.blockDate;
+      if (!last.notes && blk.notes) last.notes = blk.notes;
+      if (!last.reviewNote && blk.reviewNote) last.reviewNote = blk.reviewNote;
+    } else {
+      groups.push({
+        key: blk.id,
+        ids: [blk.id],
+        artistName: blk.artistName || "Studio Artist",
+        blockType: blk.blockType,
+        title: blk.title,
+        notes: blk.notes || "",
+        approvalStatus: status,
+        reviewNote: blk.reviewNote || "",
+        startDate: blk.blockDate,
+        endDate: blk.blockDate,
+        dates: [blk.blockDate],
+      });
+    }
+  }
+
+  return groups.sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
 function getBlockChipStyle(block: CalendarBlock): string {
+  if (block.approvalStatus === "pending") {
+    return "bg-amber-500/15 border-amber-400/50 border-dashed text-amber-200";
+  }
   if (block.scope === "studio" || block.blockType === "holiday") {
     return "bg-rose-500/15 border-rose-500/35 text-rose-200";
   }
@@ -163,10 +242,13 @@ export default function StudioBookingCalendar({
   isAdmin,
   isArtist,
   currentArtistName,
+  initialArtistFilter,
   onSelectDaySchedule,
   onOpenManualBooking,
   onOpenBlockModal,
   onDeleteBlock,
+  onDeleteBlocks,
+  onReviewBlock,
   onRequestConfirm,
   onCompleteSession,
   onEditBooking,
@@ -177,8 +259,17 @@ export default function StudioBookingCalendar({
   const [viewYear, setViewYear] = useState<number>(initY);
   const [viewMonth, setViewMonth] = useState<number>(initM);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [artistFilter, setArtistFilter] = useState<string>("all");
+  const [artistFilter, setArtistFilter] = useState<string>(initialArtistFilter || "all");
   const [deletingBlockId, setDeletingBlockId] = useState<string | null>(null);
+  const [reviewingKey, setReviewingKey] = useState<string | null>(null);
+  const [decliningKey, setDecliningKey] = useState<string | null>(null);
+  const [declineNoteInput, setDeclineNoteInput] = useState<string>("");
+
+  useEffect(() => {
+    if (!isArtist && initialArtistFilter) {
+      setArtistFilter(initialArtistFilter);
+    }
+  }, [initialArtistFilter, isArtist]);
 
   const monthPrefix = `${viewYear}-${pad2(viewMonth)}`;
   const monthLabel = new Intl.DateTimeFormat("en-US", {
@@ -203,15 +294,83 @@ export default function StudioBookingCalendar({
     return live.filter((b) => normalizeArtistKey(b.preferredArtist) === targetKey);
   }, [bookings, artistFilter, isArtist]);
 
+  // Visible calendar blocks exclude declined requests so the month grid stays clean
   const scopedBlocks = useMemo(() => {
-    if (isArtist || artistFilter === "all") return calendarBlocks;
+    const visible = calendarBlocks.filter((blk) => blk.approvalStatus !== "declined");
+    if (isArtist || artistFilter === "all") return visible;
     const targetKey = normalizeArtistKey(artistFilter);
-    return calendarBlocks.filter(
+    return visible.filter(
       (blk) =>
         blk.scope === "studio" ||
         normalizeArtistKey(blk.artistName) === targetKey
     );
   }, [calendarBlocks, artistFilter, isArtist]);
+
+  // Admin/Manager pending leave queue (grouped multi-day requests)
+  const pendingLeaveGroups = useMemo(() => {
+    if (isArtist) return [];
+    const pendingArtistBlocks = calendarBlocks.filter(
+      (blk) => blk.scope === "artist" && blk.approvalStatus === "pending"
+    );
+    return groupLeaveRequests(pendingArtistBlocks);
+  }, [calendarBlocks, isArtist]);
+
+  // Artist personal leave request tracker (upcoming or recently pending/declined)
+  const myLeaveGroups = useMemo(() => {
+    if (!isArtist) return [];
+    const myBlocks = calendarBlocks.filter(
+      (blk) =>
+        blk.scope === "artist" &&
+        (blk.blockDate >= todayStr || blk.approvalStatus === "pending")
+    );
+    return groupLeaveRequests(myBlocks);
+  }, [calendarBlocks, isArtist, todayStr]);
+
+  const countConflictsForGroup = (group: LeaveRequestGroup) => {
+    const dateSet = new Set(group.dates);
+    const artistKey = normalizeArtistKey(group.artistName);
+    return bookings.filter(
+      (b) =>
+        b.isArchived !== true &&
+        b.status !== "cancelled" &&
+        b.status !== "completed" &&
+        dateSet.has(b.requestedDate || "") &&
+        normalizeArtistKey(b.preferredArtist) === artistKey
+    );
+  };
+
+  const handleReviewGroup = async (
+    group: LeaveRequestGroup,
+    decision: "approved" | "declined",
+    note = ""
+  ) => {
+    if (!onReviewBlock) return;
+    setReviewingKey(group.key);
+    try {
+      await onReviewBlock(group.ids, decision, note);
+      if (decliningKey === group.key) {
+        setDecliningKey(null);
+        setDeclineNoteInput("");
+      }
+    } finally {
+      setReviewingKey(null);
+    }
+  };
+
+  const handleWithdrawGroup = async (group: LeaveRequestGroup) => {
+    setDeletingBlockId(group.key);
+    try {
+      if (onDeleteBlocks) {
+        await onDeleteBlocks(group.ids);
+      } else {
+        for (const id of group.ids) {
+          await onDeleteBlock(id);
+        }
+      }
+    } finally {
+      setDeletingBlockId(null);
+    }
+  };
 
   const bookingsByDate = useMemo(() => {
     const map = new Map<string, Booking[]>();
@@ -385,7 +544,7 @@ export default function StudioBookingCalendar({
               className="min-h-[44px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-sans uppercase tracking-wider font-semibold text-white flex items-center gap-2 transition-colors cursor-pointer"
             >
               <CalendarOff size={14} className="text-rose-300" />
-              <span>Mark Off / Holiday</span>
+              <span>{isArtist ? "Apply Off / Holiday" : "Mark Off / Holiday"}</span>
             </button>
           </div>
         </div>
@@ -427,6 +586,232 @@ export default function StudioBookingCalendar({
           </div>
         )}
       </div>
+
+      {/* ADMIN / MANAGER: Pending Artist Leave & Holiday Approval Queue */}
+      {!isArtist && pendingLeaveGroups.length > 0 && onReviewBlock && (
+        <div
+          data-testid="pending-leave-approvals"
+          className="bg-amber-500/[0.07] border border-amber-500/35 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-amber-500/20">
+            <div className="flex items-center gap-2 text-amber-300 font-mono text-xs uppercase tracking-wider font-bold">
+              <Clock size={14} />
+              <span>
+                Artist Leave &amp; Holiday Requests ({pendingLeaveGroups.length} Pending)
+              </span>
+            </div>
+            <span className="text-[11px] text-amber-200/70 font-sans">
+              Approving blocks online booking for that artist on those dates automatically.
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {pendingLeaveGroups.map((group) => {
+              const conflicts = countConflictsForGroup(group);
+              const isBusy = reviewingKey === group.key;
+              const isDeclining = decliningKey === group.key;
+              const dateRangeText =
+                group.dates.length > 1
+                  ? `${group.startDate} → ${group.endDate} (${group.dates.length} days)`
+                  : `${group.startDate} (${formatBsShort(group.startDate)})`;
+
+              return (
+                <div
+                  key={group.key}
+                  className="bg-black/70 border border-white/10 rounded-xl p-4 flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-serif text-lg text-white">
+                          {group.artistName}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono uppercase bg-amber-500/20 text-amber-300 border border-amber-400/35">
+                          {group.title}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-white/60">
+                        {dateRangeText}
+                      </div>
+                      {group.notes && (
+                        <p className="text-xs text-white/60 pt-0.5">{group.notes}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {conflicts.length > 0 && (
+                    <div className="px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/35 text-[11px] text-rose-200 flex items-center gap-2">
+                      <AlertTriangle size={13} className="text-rose-400 shrink-0" />
+                      <span>
+                        <strong>{conflicts.length} active session{conflicts.length === 1 ? "" : "s"}</strong>{" "}
+                        already booked ({conflicts.slice(0, 2).map((c) => c.clientName).join(", ")}
+                        {conflicts.length > 2 ? ` +${conflicts.length - 2}` : ""})
+                      </span>
+                    </div>
+                  )}
+
+                  {isDeclining ? (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <input
+                        type="text"
+                        placeholder="Optional reason (e.g. Saturday fully booked)"
+                        value={declineNoteInput}
+                        onChange={(e) => setDeclineNoteInput(e.target.value)}
+                        className="flex-1 min-h-[38px] bg-zinc-950 border border-white/15 focus:border-rose-400 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-white/30 outline-none"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleReviewGroup(group, "declined", declineNoteInput)
+                          }
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                        >
+                          Confirm Decline
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setDecliningKey(null);
+                            setDeclineNoteInput("");
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 text-[11px] uppercase tracking-wider cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleReviewGroup(group, "approved")}
+                        className="min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Approve Leave</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setDecliningKey(group.key);
+                          setDeclineNoteInput("");
+                        }}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle size={13} />
+                        <span>Decline</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(group.startDate);
+                          const [gy, gm] = group.startDate.split("-").map(Number);
+                          if (gy && gm) {
+                            setViewYear(gy);
+                            setViewMonth(gm);
+                          }
+                        }}
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg text-white/60 hover:text-white text-[11px] uppercase tracking-wider cursor-pointer ml-auto"
+                      >
+                        Jump to Date
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ARTIST VIEW: My Leave & Off-Day Request Status Strip */}
+      {isArtist && myLeaveGroups.length > 0 && (
+        <div
+          data-testid="artist-leave-requests"
+          className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-mono uppercase tracking-widest text-white/60 flex items-center gap-2">
+              <CalendarOff size={13} className="text-[#C5A059]" />
+              <span>My Off-Days &amp; Leave Requests ({myLeaveGroups.length})</span>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {myLeaveGroups.map((group) => {
+              const isPending = group.approvalStatus === "pending";
+              const isDeclined = group.approvalStatus === "declined";
+              const dateRangeText =
+                group.dates.length > 1
+                  ? `${group.startDate} → ${group.endDate} (${group.dates.length}d)`
+                  : `${group.startDate} · ${formatBsShort(group.startDate)}`;
+              return (
+                <div
+                  key={group.key}
+                  className={`p-3 rounded-xl border flex flex-col gap-1.5 text-xs ${
+                    isPending
+                      ? "bg-amber-500/10 border-amber-400/35"
+                      : isDeclined
+                      ? "bg-rose-500/10 border-rose-500/30"
+                      : "bg-emerald-500/10 border-emerald-500/30"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-white truncate">{group.title}</div>
+                      <div className="text-[10px] font-mono text-white/60">
+                        {dateRangeText}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider shrink-0 inline-flex items-center gap-1 ${
+                        isPending
+                          ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                          : isDeclined
+                          ? "bg-rose-500/20 text-rose-200 border border-rose-400/40"
+                          : "bg-emerald-500/20 text-emerald-200 border border-emerald-400/40"
+                      }`}
+                    >
+                      {isPending ? (
+                        <>
+                          <Clock size={10} /> Pending
+                        </>
+                      ) : isDeclined ? (
+                        <>
+                          <XCircle size={10} /> Declined
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={10} /> Approved
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {group.reviewNote && (
+                    <p className="text-[11px] text-white/75 italic">
+                      Admin note: &ldquo;{group.reviewNote}&rdquo;
+                    </p>
+                  )}
+                  <div className="flex items-center justify-end pt-1">
+                    <button
+                      type="button"
+                      disabled={deletingBlockId === group.key}
+                      onClick={() => void handleWithdrawGroup(group)}
+                      className="text-[10px] font-mono uppercase tracking-wider text-white/55 hover:text-rose-300 transition-colors cursor-pointer disabled:opacity-40"
+                    >
+                      {isPending ? "Withdraw Request" : isDeclined ? "Dismiss" : "Cancel Leave"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Main Split: Month Grid (Left) + Selected Day Agenda Inspector (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -583,8 +968,11 @@ export default function StudioBookingCalendar({
                         className={`px-1.5 py-0.5 rounded-md border text-[10px] font-sans font-medium truncate ${getBlockChipStyle(
                           blk
                         )}`}
-                        title={`${blk.artistName ? `${blk.artistName}: ` : ""}${blk.title}`}
+                        title={`${blk.approvalStatus === "pending" ? "[Pending Approval] " : ""}${
+                          blk.artistName ? `${blk.artistName}: ` : ""
+                        }${blk.title}`}
                       >
+                        {blk.approvalStatus === "pending" ? "Pending · " : ""}
                         {blk.scope === "artist" && blk.artistName
                           ? `${blk.artistName.split(" ")[0]} · ${blk.title}`
                           : blk.title}
@@ -682,7 +1070,7 @@ export default function StudioBookingCalendar({
               className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white text-xs font-sans font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <CalendarOff size={14} className="text-rose-300" />
-              <span>Off / Holiday</span>
+              <span>{isArtist ? "Apply Leave" : "Off / Holiday"}</span>
             </button>
           </div>
 
@@ -722,27 +1110,55 @@ export default function StudioBookingCalendar({
                       ) : (
                         <CalendarOff size={12} />
                       )}
-                      <span className="truncate">{blk.title}</span>
+                      <span className="truncate">
+                        {blk.approvalStatus === "pending" ? "Pending: " : ""}
+                        {blk.title}
+                      </span>
                     </div>
                     <span className="text-[10px] opacity-80">
                       {blk.scope === "studio"
                         ? "Whole Studio"
                         : blk.artistName || "Studio Artist"}
+                      {blk.approvalStatus === "pending" ? " • Awaiting Admin Approval" : ""}
                       {blk.notes ? ` • ${blk.notes}` : ""}
                     </span>
                   </div>
 
-                  {canDeleteBlock(blk) && (
-                    <button
-                      type="button"
-                      aria-label={`Remove ${blk.title}`}
-                      disabled={deletingBlockId === blk.id}
-                      onClick={() => void handleDeleteBlockClick(blk.id)}
-                      className="p-1.5 rounded-lg hover:bg-black/30 opacity-75 hover:opacity-100 transition-opacity cursor-pointer shrink-0 disabled:opacity-30"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isArtist && blk.approvalStatus === "pending" && onReviewBlock && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Approve ${blk.title}`}
+                          title="Approve leave"
+                          onClick={() => void onReviewBlock([blk.id], "approved")}
+                          className="p-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-black transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Decline ${blk.title}`}
+                          title="Decline leave"
+                          onClick={() => void onReviewBlock([blk.id], "declined")}
+                          className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white transition-colors cursor-pointer"
+                        >
+                          <XCircle size={13} />
+                        </button>
+                      </>
+                    )}
+                    {canDeleteBlock(blk) && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${blk.title}`}
+                        disabled={deletingBlockId === blk.id}
+                        onClick={() => void handleDeleteBlockClick(blk.id)}
+                        className="p-1.5 rounded-lg hover:bg-black/30 opacity-75 hover:opacity-100 transition-opacity cursor-pointer shrink-0 disabled:opacity-30"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
