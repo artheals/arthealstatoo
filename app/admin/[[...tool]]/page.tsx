@@ -39,6 +39,7 @@ import {
   Trophy,
   TrendingUp,
   ArrowRight,
+  Receipt,
 } from "lucide-react";
 import {
   getSiteSettings,
@@ -61,7 +62,10 @@ import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/Con
 import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import BookingsEngine from "@/components/admin/BookingsEngine";
 import StudioBookingCalendar from "@/components/admin/StudioBookingCalendar";
+import StudioSettlementView from "@/components/admin/StudioSettlementView";
 import EmailAutomationCard from "@/components/admin/EmailAutomationCard";
+import { formatNpr } from "@/lib/finance";
+import { getStudioDateString } from "@/lib/slots";
 import {
   AdminCardHubGrid,
   AdminSectionBreadcrumb,
@@ -100,6 +104,7 @@ const ALL_ADMIN_TABS: readonly AdminTabId[] = [
   "overview",
   "analytics",
   "bookings",
+  "settlement",
   "staff",
   "portfolio",
   "artists",
@@ -115,7 +120,9 @@ function sanitizeTabForRole(
   const candidate = (raw || "").trim() as AdminTabId;
   if (!ALL_ADMIN_TABS.includes(candidate)) return "overview";
   if (role === "artist") {
-    return candidate === "bookings" ? "bookings" : "overview";
+    return candidate === "bookings" || candidate === "settlement"
+      ? candidate
+      : "overview";
   }
   if (role !== "admin" && (candidate === "staff" || candidate === "settings")) {
     return "overview";
@@ -1748,9 +1755,14 @@ export default function CustomAdminDashboard() {
     [showToast]
   );
 
-  // Restrict tabs by role (Artist: overview/bookings; Manager: no staff/settings)
+  // Restrict tabs by role (Artist: overview/bookings/settlement; Manager: no staff/settings)
   useEffect(() => {
-    if (isArtist && activeTab !== "overview" && activeTab !== "bookings") {
+    if (
+      isArtist &&
+      activeTab !== "overview" &&
+      activeTab !== "bookings" &&
+      activeTab !== "settlement"
+    ) {
       navigateToTab("overview", { replace: true });
     } else if (!isAdmin && (activeTab === "staff" || activeTab === "settings")) {
       navigateToTab("overview", { replace: true });
@@ -1904,6 +1916,17 @@ export default function CustomAdminDashboard() {
     );
   }
 
+  const currentMonthPrefix = getStudioDateString(0).slice(0, 7);
+  const currentMonthGrossNpr = scopedBookings.reduce((sum, b) => {
+    if (b.isArchived === true || !b.requestedDate?.startsWith(currentMonthPrefix)) {
+      return sum;
+    }
+    if (b.status === "cancelled") {
+      return sum + (b.depositStatus === "forfeited" ? b.depositAmount || 0 : 0);
+    }
+    return sum + (b.finalPayment || 0);
+  }, 0);
+
   const adminSections: AdminSectionCardItem[] = isArtist
     ? [
         {
@@ -1920,6 +1943,19 @@ export default function CustomAdminDashboard() {
           badgeTone: pendingBookingsCount > 0 ? "amber" : "emerald",
           accentTone: "emerald",
           highlight: pendingBookingsCount > 0,
+        },
+        {
+          id: "settlement",
+          label: "My Payouts",
+          description:
+            "Review your monthly session ledger, commission split, tips, advances, and Excel export.",
+          ctaLabel: "Open My Payouts",
+          group: "operations",
+          icon: Receipt,
+          badgeText:
+            currentMonthGrossNpr > 0 ? formatNpr(currentMonthGrossNpr) : "Monthly Ledger",
+          badgeTone: "gold",
+          accentTone: "gold",
         },
       ]
     : [
@@ -1943,6 +1979,19 @@ export default function CustomAdminDashboard() {
             pendingBookingsCount > 0 || pendingLeaveCount > 0 ? "amber" : "emerald",
           accentTone: "emerald",
           highlight: pendingBookingsCount > 0 || pendingLeaveCount > 0,
+        },
+        {
+          id: "settlement",
+          label: "Settlement & Payouts",
+          description:
+            "Track NPR session payments, 50% artist commission splits, advances, cafe bills, and Excel export.",
+          ctaLabel: "Open Settlement",
+          group: "operations",
+          icon: Receipt,
+          badgeText:
+            currentMonthGrossNpr > 0 ? formatNpr(currentMonthGrossNpr) : "Monthly Ledger",
+          badgeTone: "gold",
+          accentTone: "gold",
         },
         {
           id: "analytics",
@@ -2232,16 +2281,27 @@ export default function CustomAdminDashboard() {
                       View your monthly schedule (AD + Nepali BS), log clients, and apply for off-days, holidays, or conventions.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="hub-card-bookings"
-                    onClick={() => navigateToTab("bookings")}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-mono uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <CalendarCheck size={14} />
-                    <span>Day Schedule, List &amp; Payouts ({activeBookings.length})</span>
-                    <ArrowRight size={13} />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="hub-card-settlement"
+                      onClick={() => navigateToTab("settlement")}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#C5A059]/15 hover:bg-[#C5A059]/25 border border-[#C5A059]/35 text-xs font-mono uppercase tracking-wider text-[#F3DA9A] font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Receipt size={14} />
+                      <span>My Payouts</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="hub-card-bookings"
+                      onClick={() => navigateToTab("bookings")}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-mono uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <CalendarCheck size={14} />
+                      <span>Day Schedule &amp; List ({activeBookings.length})</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
                 </div>
 
                 <StudioBookingCalendar
@@ -3996,7 +4056,6 @@ export default function CustomAdminDashboard() {
               bookings={scopedBookings}
               artists={artists}
               calendarBlocks={calendarBlocks}
-              settlementEntries={settlementEntries}
               settings={settings}
               isAdmin={isAdmin}
               isArtist={isArtist}
@@ -4008,8 +4067,6 @@ export default function CustomAdminDashboard() {
               onDeleteBlock={handleDeleteCalendarBlock}
               onDeleteBlocks={handleDeleteCalendarBlocks}
               onReviewBlock={handleReviewCalendarBlocks}
-              onAddSettlementEntry={handleAddSettlementEntry}
-              onDeleteSettlementEntry={handleDeleteSettlementEntry}
               onUpdateStatus={handleUpdateBookingStatus}
               onRequestConfirm={setConfirmingBooking}
               onCompleteSession={setCompletingBooking}
@@ -4023,6 +4080,54 @@ export default function CustomAdminDashboard() {
               onDeleteBooking={handleDeleteBooking}
               onExpandImage={setExpandedImage}
             />
+          )}
+
+          {/* TAB 8: SETTLEMENT & PAYOUTS */}
+          {activeTab === "settlement" && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex flex-col gap-8"
+            >
+              <div className="flex flex-col lg:flex-row justify-between lg:items-end gap-4">
+                <div className="flex flex-col gap-2">
+                  <span className="font-sans text-[10px] uppercase tracking-[0.3em] text-[#C5A059] font-semibold">
+                    {isArtist ? "Personal Earnings & Commission Ledger" : "Studio Finance & Artist Payroll"}
+                  </span>
+                  <h1 className="text-3xl md:text-5xl font-serif">
+                    {isArtist ? (
+                      <>
+                        My Monthly <span className="italic">Payouts.</span>
+                      </>
+                    ) : (
+                      <>
+                        Settlement <span className="italic">&amp; Payouts.</span>
+                      </>
+                    )}
+                  </h1>
+                  <p className="text-white/50 font-sans text-sm font-light max-w-2xl">
+                    {isArtist
+                      ? "Review your monthly completed sessions, commission split, tips, mid-month advances, and export your ledger."
+                      : "Calculate monthly gross revenue, 50% resident artist splits, tips, cash advances, cafe/khaja tabs, and export directly to Excel."}
+                  </p>
+                </div>
+              </div>
+
+              <StudioSettlementView
+                bookings={scopedBookings}
+                artists={artists}
+                settlementEntries={settlementEntries}
+                isArtist={isArtist}
+                currentArtistName={currentUser?.name}
+                onAddEntry={handleAddSettlementEntry}
+                onDeleteEntry={handleDeleteSettlementEntry}
+                onEditBooking={(b) => {
+                  setEditingBooking(b);
+                  setIsEditBookingOpen(true);
+                }}
+                onCompleteSession={setCompletingBooking}
+              />
+            </motion.div>
           )}
         </main>
       </div>

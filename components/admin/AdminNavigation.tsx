@@ -19,7 +19,8 @@ export type AdminTabId =
   | "artists"
   | "aftercare"
   | "healingProjects"
-  | "bookings";
+  | "bookings"
+  | "settlement";
 
 export interface AdminSectionCardItem {
   id: Exclude<AdminTabId, "overview">;

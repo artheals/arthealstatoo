@@ -36,19 +36,13 @@ import {
   Send,
   PauseCircle,
   CopyPlus,
-  Receipt,
   Banknote,
 } from "lucide-react";
 import { imageUrl, type Booking, type Artist } from "@/lib/supabase/queries";
-import type {
-  CalendarBlock,
-  SettlementEntry,
-  SettlementEntryType,
-} from "@/types/supabase";
+import type { CalendarBlock } from "@/types/supabase";
 import { formatBsFull, formatBsShort } from "@/lib/nepali-date";
 import { formatNpr, getPaymentMethodLabel } from "@/lib/finance";
 import StudioBookingCalendar from "@/components/admin/StudioBookingCalendar";
-import StudioSettlementView from "@/components/admin/StudioSettlementView";
 import type { ManualBookingPrefill } from "@/components/ui/ManualBookingModal";
 import {
   getStudioDateString,
@@ -95,7 +89,6 @@ interface BookingsEngineProps {
   bookings: Booking[];
   artists: Artist[];
   calendarBlocks: CalendarBlock[];
-  settlementEntries: SettlementEntry[];
   settings: BookingsEngineSettings;
   isAdmin: boolean;
   isArtist: boolean;
@@ -111,16 +104,6 @@ interface BookingsEngineProps {
     decision: "approved" | "declined",
     reviewNote?: string
   ) => Promise<void>;
-  onAddSettlementEntry: (entry: {
-    entryMonth: string;
-    artistName: string;
-    entryType: SettlementEntryType;
-    label: string;
-    amount: number;
-    entryDate: string;
-    notes: string;
-  }) => Promise<boolean>;
-  onDeleteSettlementEntry: (id: string) => Promise<void>;
   onUpdateStatus: (id: string, status: Booking["status"]) => void;
   onRequestConfirm: (booking: Booking) => void;
   onCompleteSession: (booking: Booking) => void;
@@ -167,7 +150,6 @@ export default function BookingsEngine({
   bookings,
   artists,
   calendarBlocks,
-  settlementEntries,
   settings,
   isAdmin,
   isArtist,
@@ -179,8 +161,6 @@ export default function BookingsEngine({
   onDeleteBlock,
   onDeleteBlocks,
   onReviewBlock,
-  onAddSettlementEntry,
-  onDeleteSettlementEntry,
   onUpdateStatus,
   onRequestConfirm,
   onCompleteSession,
@@ -193,9 +173,7 @@ export default function BookingsEngine({
 }: BookingsEngineProps) {
   const todayStr = getStudioDateString(0);
 
-  const [viewMode, setViewMode] = useState<
-    "calendar" | "schedule" | "list" | "settlement"
-  >("calendar");
+  const [viewMode, setViewMode] = useState<"calendar" | "schedule" | "list">("calendar");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [walkInsOnly, setWalkInsOnly] = useState<boolean>(false);
   // Live tabs default to "upcoming" (Today + Future); history tabs auto-switch to "all"
@@ -673,21 +651,6 @@ export default function BookingsEngine({
               <List size={14} />
               <span>List View</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="booking-view-settlement"
-              aria-selected={viewMode === "settlement"}
-              onClick={() => setViewMode("settlement")}
-              className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                viewMode === "settlement"
-                  ? "bg-[#C5A059] text-black shadow-sm"
-                  : "text-[#F3DA9A]/75 hover:text-[#F3DA9A]"
-              }`}
-            >
-              <Receipt size={14} />
-              <span>Settlement</span>
-            </button>
           </div>
 
           <button
@@ -727,23 +690,6 @@ export default function BookingsEngine({
           onRequestConfirm={onRequestConfirm}
           onCompleteSession={onCompleteSession}
           onEditBooking={onEditBooking}
-        />
-      )}
-
-      {/* ================================================================ */}
-      {/* VIEW 3: MONTHLY ARTIST SETTLEMENT & PAYOUT LEDGER                */}
-      {/* ================================================================ */}
-      {viewMode === "settlement" && (
-        <StudioSettlementView
-          bookings={bookings}
-          artists={artists}
-          settlementEntries={settlementEntries}
-          isArtist={isArtist}
-          currentArtistName={currentArtistName}
-          onAddEntry={onAddSettlementEntry}
-          onDeleteEntry={onDeleteSettlementEntry}
-          onEditBooking={onEditBooking}
-          onCompleteSession={onCompleteSession}
         />
       )}
 
