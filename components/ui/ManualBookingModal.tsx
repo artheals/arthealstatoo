@@ -14,8 +14,10 @@ import {
   PauseCircle,
   Plus,
   AlertTriangle,
+  Banknote,
 } from "lucide-react";
-import type { Booking, CalendarBlock } from "@/types/supabase";
+import type { Booking, CalendarBlock, PaymentMethod } from "@/types/supabase";
+import { PAYMENT_METHOD_OPTIONS, sanitizeNprAmount } from "@/lib/finance";
 import {
   getStudioDateString,
   buildSlotRangeLabel,
@@ -127,6 +129,10 @@ export default function ManualBookingModal({
     isArtist ? "pending" : "confirmed"
   );
   const [adminNotes, setAdminNotes] = useState("");
+  const [depositInput, setDepositInput] = useState("");
+  const [finalPaymentInput, setFinalPaymentInput] = useState("");
+  const [tipInput, setTipInput] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +183,10 @@ export default function ManualBookingModal({
     setConcept(prefill?.concept || "");
     setStatus(artistMode ? "pending" : prefill?.status || "confirmed");
     setAdminNotes("");
+    setDepositInput("");
+    setFinalPaymentInput("");
+    setTipInput("");
+    setPaymentMethod("cash");
     setError(null);
   }, [
     isOpen,
@@ -255,6 +265,13 @@ export default function ManualBookingModal({
         ? "Immediate Walk-in (Live Session)"
         : scheduledTimeSlot;
 
+    const depositNum = sanitizeNprAmount(depositInput);
+    const finalNum = sanitizeNprAmount(finalPaymentInput);
+    const tipNum = sanitizeNprAmount(tipInput);
+    const hasPaymentData =
+      !isArtist &&
+      (depositNum > 0 || (status === "completed" && (finalNum > 0 || tipNum > 0)));
+
     try {
       const res = await fetch("/api/admin/bookings", {
         method: "POST",
@@ -279,6 +296,16 @@ export default function ManualBookingModal({
             referredByEmail?.trim()?.toLowerCase() ||
             currentUser?.email?.toLowerCase() ||
             null,
+          ...(!isArtist && depositNum > 0
+            ? { depositAmount: depositNum, depositStatus: "paid" }
+            : {}),
+          ...(!isArtist && status === "completed" && finalNum > 0
+            ? { finalPayment: finalNum }
+            : {}),
+          ...(!isArtist && status === "completed" && tipNum > 0
+            ? { tipAmount: tipNum }
+            : {}),
+          ...(hasPaymentData ? { paymentMethod } : {}),
         }),
       });
 
@@ -820,6 +847,109 @@ export default function ManualBookingModal({
                   />
                 </div>
               </div>
+
+              {/* Optional Payment & Deposit (Admin / Manager only) */}
+              {!isArtist && (
+                <div className="p-4 rounded-2xl bg-zinc-900/45 border border-white/10 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-white/75 text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
+                      <Banknote size={13} className="text-emerald-400" />
+                      <span>Payment &amp; Deposit (Optional — NPR)</span>
+                    </span>
+                    <span className="text-white/35 text-[10px] font-mono">
+                      {additionalDates.length > 0
+                        ? "Recorded on Day 1 only"
+                        : "Feeds Monthly Settlement"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="manual-deposit-npr"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Deposit Collected (Rs.)
+                      </label>
+                      <input
+                        id="manual-deposit-npr"
+                        type="number"
+                        min={0}
+                        step={100}
+                        inputMode="numeric"
+                        placeholder="e.g. 2000"
+                        value={depositInput}
+                        onChange={(e) => setDepositInput(e.target.value)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white font-mono text-xs placeholder:text-white/20 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="manual-payment-method"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Payment Method
+                      </label>
+                      <select
+                        id="manual-payment-method"
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                      >
+                        {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className="bg-zinc-950">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {status === "completed" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="manual-final-payment-npr"
+                          className="text-white/45 text-[10px] uppercase tracking-wider block"
+                        >
+                          Final Payment — Total Price (Rs.)
+                        </label>
+                        <input
+                          id="manual-final-payment-npr"
+                          type="number"
+                          min={0}
+                          step={500}
+                          inputMode="numeric"
+                          placeholder="e.g. 12000"
+                          value={finalPaymentInput}
+                          onChange={(e) => setFinalPaymentInput(e.target.value)}
+                          className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white font-mono text-xs placeholder:text-white/20 focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="manual-tip-npr"
+                          className="text-white/45 text-[10px] uppercase tracking-wider block"
+                        >
+                          Tips (Rs.)
+                        </label>
+                        <input
+                          id="manual-tip-npr"
+                          type="number"
+                          min={0}
+                          step={100}
+                          inputMode="numeric"
+                          placeholder="e.g. 1000"
+                          value={tipInput}
+                          onChange={(e) => setTipInput(e.target.value)}
+                          className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-[#C5A059] rounded-xl px-3.5 py-2 text-white font-mono text-xs placeholder:text-white/20 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Referral Attribution Block */}
               {isArtist ? (

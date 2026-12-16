@@ -9,7 +9,13 @@ import {
 } from "@/lib/auth/requireStaff";
 import { getStudioDateString } from "@/lib/slots";
 import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
-import type { Database, Booking } from "@/types/supabase";
+import { sanitizeNprAmount } from "@/lib/finance";
+import type {
+  Database,
+  Booking,
+  DepositStatus,
+  PaymentMethod,
+} from "@/types/supabase";
 
 type BookingRow = Database["public"]["Tables"]["bookings"]["Row"];
 type BookingStatus = "pending" | "hold" | "confirmed" | "completed" | "cancelled";
@@ -23,6 +29,62 @@ const VALID_STATUSES: readonly BookingStatus[] = [
   "cancelled",
 ];
 const VALID_SOURCES: readonly BookingSource[] = ["online", "walk-in", "phone", "dm"];
+const VALID_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  "cash",
+  "esewa",
+  "fonepay",
+  "bank",
+  "card",
+  "mixed",
+];
+const VALID_DEPOSIT_STATUSES: readonly DepositStatus[] = [
+  "unpaid",
+  "paid",
+  "forfeited",
+  "refunded",
+];
+
+function extractPaymentFields(body: Record<string, unknown>): {
+  deposit_amount?: number;
+  final_payment?: number;
+  tip_amount?: number;
+  payment_method?: PaymentMethod;
+  deposit_status?: DepositStatus;
+} {
+  const fields: {
+    deposit_amount?: number;
+    final_payment?: number;
+    tip_amount?: number;
+    payment_method?: PaymentMethod;
+    deposit_status?: DepositStatus;
+  } = {};
+
+  if (body.depositAmount !== undefined) {
+    fields.deposit_amount = sanitizeNprAmount(body.depositAmount);
+  }
+  if (body.finalPayment !== undefined) {
+    fields.final_payment = sanitizeNprAmount(body.finalPayment);
+  }
+  if (body.tipAmount !== undefined) {
+    fields.tip_amount = sanitizeNprAmount(body.tipAmount);
+  }
+  if (
+    typeof body.paymentMethod === "string" &&
+    (VALID_PAYMENT_METHODS as readonly string[]).includes(body.paymentMethod)
+  ) {
+    fields.payment_method = body.paymentMethod as PaymentMethod;
+  }
+  if (
+    typeof body.depositStatus === "string" &&
+    (VALID_DEPOSIT_STATUSES as readonly string[]).includes(body.depositStatus)
+  ) {
+    fields.deposit_status = body.depositStatus as DepositStatus;
+  } else if (fields.deposit_amount !== undefined && fields.deposit_amount > 0) {
+    fields.deposit_status = "paid";
+  }
+
+  return fields;
+}
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -72,6 +134,11 @@ function mapBookingRow(b: BookingRow): Booking {
     referredByName: b.referred_by_name ?? undefined,
     referredByEmail: b.referred_by_email ?? undefined,
     referredByStaffId: b.referred_by_staff_id ?? undefined,
+    depositAmount: typeof b.deposit_amount === "number" ? b.deposit_amount : 0,
+    finalPayment: typeof b.final_payment === "number" ? b.final_payment : 0,
+    tipAmount: typeof b.tip_amount === "number" ? b.tip_amount : 0,
+    paymentMethod: b.payment_method ?? "cash",
+    depositStatus: b.deposit_status ?? "unpaid",
   };
 }
 
@@ -239,6 +306,7 @@ export async function POST(req: Request) {
 
       const createdRows: BookingRow[] = [];
       let insertErrorMessage = "Failed to create booking";
+      const paymentFields = !isArtist ? extractPaymentFields(body) : {};
 
       for (let dayIdx = 0; dayIdx < allSessionDates.length; dayIdx++) {
         const sessionDate = allSessionDates[dayIdx];
@@ -247,6 +315,8 @@ export async function POST(req: Request) {
             ? `Session Day ${dayIdx + 1} of ${allSessionDates.length}`
             : "";
         const rowAdminNotes = [adminNotes, multiDayTag].filter(Boolean).join(" • ");
+        // Apply upfront deposit/payment only to Day 1 so multi-day totals are never double-counted
+        const rowPaymentFields = dayIdx === 0 ? paymentFields : {};
 
         let insertedRow: BookingRow | null = null;
         // Retry up to 3 times if a unique booking_ref collision occurs
@@ -274,6 +344,7 @@ export async function POST(req: Request) {
               referred_by_name: referredByName,
               referred_by_email: referredByEmail,
               referred_by_staff_id: referredByStaffId,
+              ...rowPaymentFields,
             })
             .select("*")
             .single();
@@ -424,6 +495,10 @@ export async function POST(req: Request) {
 
       if (!isArtist && preferredArtist) {
         updateData.preferred_artist = preferredArtist;
+      }
+
+      if (!isArtist) {
+        Object.assign(updateData, extractPaymentFields(body));
       }
 
       const { data: updated, error } = await supabaseAdmin
@@ -716,6 +791,7 @@ export async function POST(req: Request) {
       if (assignedNotes !== undefined) {
         patchData.admin_notes = assignedNotes;
       }
+      Object.assign(patchData, extractPaymentFields(body));
 
       notifResult = await dispatchNotification(
         "confirmed",
@@ -736,6 +812,10 @@ export async function POST(req: Request) {
 
       patchData.notification_log = buildNotificationLogPayload("confirmed", notifResult);
     } else if (status === "completed") {
+      Object.assign(patchData, extractPaymentFields(body));
+      if (typeof body.adminNotes === "string") {
+        patchData.admin_notes = body.adminNotes.trim();
+      }
       notifResult = await dispatchNotification(
         "completed",
         {

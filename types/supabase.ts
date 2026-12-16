@@ -178,6 +178,11 @@ export interface Database {
           referred_by_email: string | null;
           referred_by_staff_id: string | null;
           health_notes: string | null;
+          deposit_amount?: number | null;
+          final_payment?: number | null;
+          tip_amount?: number | null;
+          payment_method?: "cash" | "esewa" | "fonepay" | "bank" | "card" | "mixed" | null;
+          deposit_status?: "unpaid" | "paid" | "forfeited" | "refunded" | null;
         };
         Insert: {
           id?: string;
@@ -204,6 +209,11 @@ export interface Database {
           referred_by_email?: string | null;
           referred_by_staff_id?: string | null;
           health_notes?: string | null;
+          deposit_amount?: number | null;
+          final_payment?: number | null;
+          tip_amount?: number | null;
+          payment_method?: "cash" | "esewa" | "fonepay" | "bank" | "card" | "mixed" | null;
+          deposit_status?: "unpaid" | "paid" | "forfeited" | "refunded" | null;
         };
         Update: Partial<Database["public"]["Tables"]["bookings"]["Insert"]>;
         Relationships: [];
@@ -328,6 +338,34 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["calendar_blocks"]["Insert"]>;
         Relationships: [];
       };
+      artist_settlement_entries: {
+        Row: {
+          id: string;
+          entry_month: string;
+          artist_name: string;
+          entry_type: "advance" | "deduction" | "bonus";
+          label: string;
+          amount: number;
+          entry_date: string;
+          notes: string;
+          created_by_staff_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          entry_month: string;
+          artist_name: string;
+          entry_type: "advance" | "deduction" | "bonus";
+          label: string;
+          amount: number;
+          entry_date?: string;
+          notes?: string;
+          created_by_staff_id?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["artist_settlement_entries"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -441,6 +479,28 @@ export interface Booking {
   referredByName?: string;
   referredByEmail?: string;
   referredByStaffId?: string;
+  depositAmount?: number;
+  finalPayment?: number;
+  tipAmount?: number;
+  paymentMethod?: PaymentMethod;
+  depositStatus?: DepositStatus;
+}
+
+export type PaymentMethod = "cash" | "esewa" | "fonepay" | "bank" | "card" | "mixed";
+export type DepositStatus = "unpaid" | "paid" | "forfeited" | "refunded";
+export type SettlementEntryType = "advance" | "deduction" | "bonus";
+
+export interface SettlementEntry {
+  id: string;
+  entryMonth: string; // YYYY-MM
+  artistName: string;
+  entryType: SettlementEntryType;
+  label: string;
+  amount: number;
+  entryDate: string; // YYYY-MM-DD
+  notes?: string;
+  createdByStaffId?: string | null;
+  createdAt?: string;
 }
 
 export type CalendarBlockScope = "studio" | "artist";

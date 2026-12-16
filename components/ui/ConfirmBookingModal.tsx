@@ -9,8 +9,11 @@ import {
   AlertCircle,
   User,
   RefreshCw,
+  Banknote,
 } from "lucide-react";
 import type { Booking } from "@/lib/supabase/queries";
+import type { DepositStatus, PaymentMethod } from "@/types/supabase";
+import { PAYMENT_METHOD_OPTIONS, sanitizeNprAmount } from "@/lib/finance";
 import {
   getStudioDateString,
   formatTimeSlotDisplay,
@@ -25,6 +28,9 @@ export interface ConfirmBookingSchedulePayload {
   requestedTimeSlot: string;
   preferredArtist: string;
   adminNotes: string;
+  depositAmount?: number;
+  depositStatus?: DepositStatus;
+  paymentMethod?: PaymentMethod;
 }
 
 interface ConfirmBookingModalProps {
@@ -58,6 +64,8 @@ export default function ConfirmBookingModal({
   const [customSlot, setCustomSlot] = useState("");
   const [preferredArtist, setPreferredArtist] = useState("Any Available Artist");
   const [adminNotes, setAdminNotes] = useState("");
+  const [depositInput, setDepositInput] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,6 +113,12 @@ export default function ConfirmBookingModal({
         : booking.preferredArtist
     );
     setAdminNotes(booking.adminNotes || "");
+    setDepositInput(
+      booking.depositAmount && booking.depositAmount > 0
+        ? String(booking.depositAmount)
+        : ""
+    );
+    setPaymentMethod(booking.paymentMethod || "cash");
     setError(null);
     setSubmitting(false);
   }, [booking, isOpen, openTime, closeTime]);
@@ -143,12 +157,23 @@ export default function ConfirmBookingModal({
     setError(null);
     setSubmitting(true);
     try {
+      const depositNum = sanitizeNprAmount(depositInput);
+      const initialDeposit = booking.depositAmount || 0;
+      const shouldIncludePayment = depositNum > 0 || initialDeposit > 0;
+
       await onConfirm({
         id: booking._id,
         requestedDate,
         requestedTimeSlot: activeTimeSlot,
         preferredArtist,
         adminNotes: adminNotes.trim(),
+        ...(shouldIncludePayment
+          ? {
+              depositAmount: depositNum,
+              depositStatus: depositNum > 0 ? "paid" : "unpaid",
+              paymentMethod,
+            }
+          : {}),
       });
       onClose();
     } catch (err: unknown) {
@@ -326,6 +351,60 @@ export default function ConfirmBookingModal({
                   maxBookingsPerSlot={maxBookingsPerSlot}
                   label="Assign Session Time *"
                 />
+              </div>
+
+              {/* Optional Deposit Collected */}
+              <div className="p-4 rounded-2xl bg-zinc-900/45 border border-white/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-white/75 text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
+                    <Banknote size={13} className="text-emerald-400" />
+                    <span>Deposit Collected (Optional — NPR)</span>
+                  </span>
+                  <span className="text-white/35 text-[10px] font-mono">
+                    Leave blank if unpaid
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="confirm-deposit-npr"
+                      className="text-white/45 text-[10px] uppercase tracking-wider block"
+                    >
+                      Deposit Amount (Rs.)
+                    </label>
+                    <input
+                      id="confirm-deposit-npr"
+                      type="number"
+                      min={0}
+                      step={100}
+                      inputMode="numeric"
+                      placeholder="e.g. 2000"
+                      value={depositInput}
+                      onChange={(e) => setDepositInput(e.target.value)}
+                      className="w-full min-h-[42px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white font-mono text-xs placeholder:text-white/25 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="confirm-payment-method"
+                      className="text-white/45 text-[10px] uppercase tracking-wider block"
+                    >
+                      Payment Method
+                    </label>
+                    <select
+                      id="confirm-payment-method"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                      className="w-full min-h-[42px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                    >
+                      {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id} className="bg-zinc-950">
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               {/* Optional Studio Note */}

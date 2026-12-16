@@ -11,8 +11,14 @@ import {
   User,
   ShieldAlert,
   Mail,
+  Banknote,
 } from "lucide-react";
-import type { Booking } from "@/types/supabase";
+import type { Booking, DepositStatus, PaymentMethod } from "@/types/supabase";
+import {
+  DEPOSIT_STATUS_OPTIONS,
+  PAYMENT_METHOD_OPTIONS,
+  sanitizeNprAmount,
+} from "@/lib/finance";
 import {
   getStudioDateString,
   buildSlotRangeLabel,
@@ -78,6 +84,11 @@ export default function EditBookingModal({
   const [concept, setConcept] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
   const [notifyOnReschedule, setNotifyOnReschedule] = useState(true);
+  const [depositInput, setDepositInput] = useState("");
+  const [depositStatus, setDepositStatus] = useState<DepositStatus>("unpaid");
+  const [finalPaymentInput, setFinalPaymentInput] = useState("");
+  const [tipInput, setTipInput] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +147,20 @@ export default function EditBookingModal({
       setConcept(booking.concept || "");
       setAdminNotes(booking.adminNotes || "");
       setNotifyOnReschedule(true);
+      const initDeposit = booking.depositAmount || 0;
+      setDepositInput(initDeposit > 0 ? String(initDeposit) : "");
+      setDepositStatus(
+        booking.depositStatus || (initDeposit > 0 ? "paid" : "unpaid")
+      );
+      setFinalPaymentInput(
+        booking.finalPayment && booking.finalPayment > 0
+          ? String(booking.finalPayment)
+          : ""
+      );
+      setTipInput(
+        booking.tipAmount && booking.tipAmount > 0 ? String(booking.tipAmount) : ""
+      );
+      setPaymentMethod(booking.paymentMethod || "cash");
       setError(null);
     }
   }, [booking, isOpen, openTime, closeTime, initialPreferredArtist]);
@@ -194,6 +219,24 @@ export default function EditBookingModal({
     setError(null);
     setLoading(true);
 
+    const depositNum = sanitizeNprAmount(depositInput);
+    const finalNum = sanitizeNprAmount(finalPaymentInput);
+    const tipNum = sanitizeNprAmount(tipInput);
+    const initDeposit = booking.depositAmount || 0;
+    const initDepositStatus: DepositStatus =
+      booking.depositStatus || (initDeposit > 0 ? "paid" : "unpaid");
+    const initFinal = booking.finalPayment || 0;
+    const initTip = booking.tipAmount || 0;
+    const initMethod: PaymentMethod = booking.paymentMethod || "cash";
+
+    const paymentChanged =
+      !isArtist &&
+      (depositNum !== initDeposit ||
+        depositStatus !== initDepositStatus ||
+        finalNum !== initFinal ||
+        tipNum !== initTip ||
+        paymentMethod !== initMethod);
+
     try {
       const res = await fetch("/api/admin/bookings", {
         method: "POST",
@@ -212,6 +255,15 @@ export default function EditBookingModal({
           concept: concept.trim() || null,
           adminNotes: adminNotes.trim(),
           notifyClient: canSendRescheduleEmail && notifyOnReschedule,
+          ...(paymentChanged
+            ? {
+                depositAmount: depositNum,
+                depositStatus,
+                finalPayment: finalNum,
+                tipAmount: tipNum,
+                paymentMethod,
+              }
+            : {}),
         }),
       });
 
@@ -579,6 +631,133 @@ export default function EditBookingModal({
                   className="w-full bg-zinc-900/80 border border-white/15 focus:border-emerald-500 rounded-xl p-3.5 text-white placeholder:text-white/20 text-xs focus:outline-none resize-none"
                 />
               </div>
+
+              {/* Payment & Settlement Ledger (Admin / Manager only) */}
+              {!isArtist && (
+                <div className="p-4 rounded-2xl bg-zinc-900/45 border border-white/10 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-white/75 text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
+                      <Banknote size={13} className="text-emerald-400" />
+                      <span>Payment &amp; Settlement (Optional — NPR)</span>
+                    </span>
+                    <span className="text-white/35 text-[10px] font-mono">
+                      Forfeited deposits count in settlement
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-deposit-npr"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Deposit (Rs.)
+                      </label>
+                      <input
+                        id="edit-deposit-npr"
+                        type="number"
+                        min={0}
+                        step={100}
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={depositInput}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setDepositInput(next);
+                          if (sanitizeNprAmount(next) > 0 && depositStatus === "unpaid") {
+                            setDepositStatus("paid");
+                          }
+                        }}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2 text-white font-mono text-xs placeholder:text-white/25 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-deposit-status"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Deposit Status
+                      </label>
+                      <select
+                        id="edit-deposit-status"
+                        value={depositStatus}
+                        onChange={(e) => setDepositStatus(e.target.value as DepositStatus)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                      >
+                        {DEPOSIT_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className="bg-zinc-950">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-payment-method"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Payment Method
+                      </label>
+                      <select
+                        id="edit-payment-method"
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2 text-white text-xs focus:outline-none cursor-pointer"
+                      >
+                        {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className="bg-zinc-950">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-final-payment-npr"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Final Payment — Total Tattoo Price (Rs.)
+                      </label>
+                      <input
+                        id="edit-final-payment-npr"
+                        type="number"
+                        min={0}
+                        step={500}
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={finalPaymentInput}
+                        onChange={(e) => setFinalPaymentInput(e.target.value)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2 text-white font-mono text-xs placeholder:text-white/25 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="edit-tip-npr"
+                        className="text-white/45 text-[10px] uppercase tracking-wider block"
+                      >
+                        Tips (Rs.)
+                      </label>
+                      <input
+                        id="edit-tip-npr"
+                        type="number"
+                        min={0}
+                        step={100}
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={tipInput}
+                        onChange={(e) => setTipInput(e.target.value)}
+                        className="w-full min-h-[40px] bg-black/70 border border-white/15 focus:border-[#C5A059] rounded-xl px-3 py-2 text-white font-mono text-xs placeholder:text-white/25 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Internal Notes */}
               <div className="space-y-1.5">

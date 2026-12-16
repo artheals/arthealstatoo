@@ -18,8 +18,10 @@ import {
   Building2,
   PauseCircle,
   Footprints,
+  Banknote,
 } from "lucide-react";
 import type { Artist, Booking, CalendarBlock } from "@/types/supabase";
+import { formatNpr } from "@/lib/finance";
 import {
   formatDateLabel,
   formatTimeSlotDisplay,
@@ -61,6 +63,7 @@ interface StudioBookingCalendarProps {
   onOpenBlockModal: (prefill?: { date?: string; artistName?: string }) => void;
   onDeleteBlock: (blockId: string) => Promise<void>;
   onRequestConfirm: (booking: Booking) => void;
+  onCompleteSession: (booking: Booking) => void;
   onEditBooking: (booking: Booking) => void;
 }
 
@@ -165,6 +168,7 @@ export default function StudioBookingCalendar({
   onOpenBlockModal,
   onDeleteBlock,
   onRequestConfirm,
+  onCompleteSession,
   onEditBooking,
 }: StudioBookingCalendarProps) {
   const todayStr = getStudioDateString(0);
@@ -824,6 +828,33 @@ export default function StudioBookingCalendar({
                         </p>
                       )}
 
+                      {((b.depositAmount || 0) > 0 ||
+                        (b.finalPayment || 0) > 0 ||
+                        (b.tipAmount || 0) > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                          {(b.depositAmount || 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#C5A059]/15 border border-[#C5A059]/30 text-[#F3DA9A]">
+                              Dep: {formatNpr(b.depositAmount)}
+                              {b.depositStatus === "forfeited"
+                                ? " (Forfeited)"
+                                : b.depositStatus === "refunded"
+                                ? " (Refunded)"
+                                : ""}
+                            </span>
+                          )}
+                          {(b.finalPayment || 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                              Paid: {formatNpr(b.finalPayment)}
+                            </span>
+                          )}
+                          {(b.tipAmount || 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-white/80">
+                              Tip: {formatNpr(b.tipAmount)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       {/* Quick Row Actions */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
                         {!isArtist && (isPending || isHold) && (
@@ -834,6 +865,17 @@ export default function StudioBookingCalendar({
                           >
                             <CheckCircle2 size={12} />
                             <span>{isHold ? "Confirm Deposit" : "Confirm"}</span>
+                          </button>
+                        )}
+
+                        {!isArtist && b.status === "confirmed" && (
+                          <button
+                            type="button"
+                            onClick={() => onCompleteSession(b)}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[10px] font-sans font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Banknote size={12} />
+                            <span>Complete &amp; Pay</span>
                           </button>
                         )}
 

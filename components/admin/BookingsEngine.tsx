@@ -36,11 +36,19 @@ import {
   Send,
   PauseCircle,
   CopyPlus,
+  Receipt,
+  Banknote,
 } from "lucide-react";
 import { imageUrl, type Booking, type Artist } from "@/lib/supabase/queries";
-import type { CalendarBlock } from "@/types/supabase";
+import type {
+  CalendarBlock,
+  SettlementEntry,
+  SettlementEntryType,
+} from "@/types/supabase";
 import { formatBsFull, formatBsShort } from "@/lib/nepali-date";
+import { formatNpr, getPaymentMethodLabel } from "@/lib/finance";
 import StudioBookingCalendar from "@/components/admin/StudioBookingCalendar";
+import StudioSettlementView from "@/components/admin/StudioSettlementView";
 import type { ManualBookingPrefill } from "@/components/ui/ManualBookingModal";
 import {
   getStudioDateString,
@@ -87,6 +95,7 @@ interface BookingsEngineProps {
   bookings: Booking[];
   artists: Artist[];
   calendarBlocks: CalendarBlock[];
+  settlementEntries: SettlementEntry[];
   settings: BookingsEngineSettings;
   isAdmin: boolean;
   isArtist: boolean;
@@ -95,8 +104,19 @@ interface BookingsEngineProps {
   onOpenManualBooking: (prefill?: ManualBookingPrefill) => void;
   onOpenBlockModal: (prefill?: { date?: string; artistName?: string }) => void;
   onDeleteBlock: (blockId: string) => Promise<void>;
+  onAddSettlementEntry: (entry: {
+    entryMonth: string;
+    artistName: string;
+    entryType: SettlementEntryType;
+    label: string;
+    amount: number;
+    entryDate: string;
+    notes: string;
+  }) => Promise<boolean>;
+  onDeleteSettlementEntry: (id: string) => Promise<void>;
   onUpdateStatus: (id: string, status: Booking["status"]) => void;
   onRequestConfirm: (booking: Booking) => void;
+  onCompleteSession: (booking: Booking) => void;
   onEditBooking: (booking: Booking) => void;
   onPreviewBooking: (booking: Booking) => void;
   onArchiveBooking: (id: string) => void;
@@ -140,6 +160,7 @@ export default function BookingsEngine({
   bookings,
   artists,
   calendarBlocks,
+  settlementEntries,
   settings,
   isAdmin,
   isArtist,
@@ -148,8 +169,11 @@ export default function BookingsEngine({
   onOpenManualBooking,
   onOpenBlockModal,
   onDeleteBlock,
+  onAddSettlementEntry,
+  onDeleteSettlementEntry,
   onUpdateStatus,
   onRequestConfirm,
+  onCompleteSession,
   onEditBooking,
   onPreviewBooking,
   onArchiveBooking,
@@ -159,7 +183,9 @@ export default function BookingsEngine({
 }: BookingsEngineProps) {
   const todayStr = getStudioDateString(0);
 
-  const [viewMode, setViewMode] = useState<"calendar" | "schedule" | "list">("calendar");
+  const [viewMode, setViewMode] = useState<
+    "calendar" | "schedule" | "list" | "settlement"
+  >("calendar");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [walkInsOnly, setWalkInsOnly] = useState<boolean>(false);
   // Live tabs default to "upcoming" (Today + Future); history tabs auto-switch to "all"
@@ -588,7 +614,7 @@ export default function BookingsEngine({
           <div
             role="tablist"
             aria-label="Booking workspace view"
-            className="inline-flex items-center p-1 rounded-xl bg-white/5 border border-white/10"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white/5 border border-white/10"
           >
             <button
               type="button"
@@ -596,7 +622,7 @@ export default function BookingsEngine({
               data-testid="booking-view-calendar"
               aria-selected={viewMode === "calendar"}
               onClick={() => setViewMode("calendar")}
-              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 viewMode === "calendar"
                   ? "bg-white text-black shadow-sm"
                   : "text-white/60 hover:text-white"
@@ -611,7 +637,7 @@ export default function BookingsEngine({
               data-testid="booking-view-schedule"
               aria-selected={viewMode === "schedule"}
               onClick={() => setViewMode("schedule")}
-              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 viewMode === "schedule"
                   ? "bg-white text-black shadow-sm"
                   : "text-white/60 hover:text-white"
@@ -626,7 +652,7 @@ export default function BookingsEngine({
               data-testid="booking-view-list"
               aria-selected={viewMode === "list"}
               onClick={() => setViewMode("list")}
-              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 viewMode === "list"
                   ? "bg-white text-black shadow-sm"
                   : "text-white/60 hover:text-white"
@@ -634,6 +660,21 @@ export default function BookingsEngine({
             >
               <List size={14} />
               <span>List View</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="booking-view-settlement"
+              aria-selected={viewMode === "settlement"}
+              onClick={() => setViewMode("settlement")}
+              className={`min-h-[40px] px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === "settlement"
+                  ? "bg-[#C5A059] text-black shadow-sm"
+                  : "text-[#F3DA9A]/75 hover:text-[#F3DA9A]"
+              }`}
+            >
+              <Receipt size={14} />
+              <span>Settlement</span>
             </button>
           </div>
 
@@ -669,7 +710,25 @@ export default function BookingsEngine({
           onOpenBlockModal={onOpenBlockModal}
           onDeleteBlock={onDeleteBlock}
           onRequestConfirm={onRequestConfirm}
+          onCompleteSession={onCompleteSession}
           onEditBooking={onEditBooking}
+        />
+      )}
+
+      {/* ================================================================ */}
+      {/* VIEW 3: MONTHLY ARTIST SETTLEMENT & PAYOUT LEDGER                */}
+      {/* ================================================================ */}
+      {viewMode === "settlement" && (
+        <StudioSettlementView
+          bookings={bookings}
+          artists={artists}
+          settlementEntries={settlementEntries}
+          isArtist={isArtist}
+          currentArtistName={currentArtistName}
+          onAddEntry={onAddSettlementEntry}
+          onDeleteEntry={onDeleteSettlementEntry}
+          onEditBooking={onEditBooking}
+          onCompleteSession={onCompleteSession}
         />
       )}
 
@@ -1046,6 +1105,33 @@ export default function BookingsEngine({
                               <span>• {b.size}</span>
                             )}
                           </div>
+
+                          {((b.depositAmount || 0) > 0 ||
+                            (b.finalPayment || 0) > 0 ||
+                            (b.tipAmount || 0) > 0) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-mono">
+                              {(b.depositAmount || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#C5A059]/15 border border-[#C5A059]/30 text-[#F3DA9A]">
+                                  Dep: {formatNpr(b.depositAmount)}
+                                </span>
+                              )}
+                              {(b.finalPayment || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                                  Paid: {formatNpr(b.finalPayment)}
+                                </span>
+                              )}
+                              {(b.tipAmount || 0) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-white/80">
+                                  Tip: {formatNpr(b.tipAmount)}
+                                </span>
+                              )}
+                              {b.paymentMethod && (
+                                <span className="text-white/45">
+                                  • {getPaymentMethodLabel(b.paymentMethod)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1064,6 +1150,18 @@ export default function BookingsEngine({
                               <CheckCircle2 size={12} />
                             )}
                             <span>{isHold ? "Confirm Deposit" : "Confirm"}</span>
+                          </button>
+                        )}
+
+                        {!isArtist && isConfirmed && (
+                          <button
+                            type="button"
+                            disabled={isUpdatingBooking === b._id}
+                            onClick={() => onCompleteSession(b)}
+                            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Banknote size={12} />
+                            <span>Complete &amp; Pay</span>
                           </button>
                         )}
 
@@ -1506,6 +1604,42 @@ export default function BookingsEngine({
                       </span>
                     </div>
 
+                    {/* Payment & Settlement Summary (if any amount logged) */}
+                    {((b.depositAmount || 0) > 0 ||
+                      (b.finalPayment || 0) > 0 ||
+                      (b.tipAmount || 0) > 0) && (
+                      <div className="col-span-full pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                          <Banknote size={13} className="text-emerald-400 shrink-0" />
+                          {(b.depositAmount || 0) > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-[#C5A059]/15 border border-[#C5A059]/30 text-[#F3DA9A]">
+                              Deposit: {formatNpr(b.depositAmount)}
+                              {b.depositStatus === "forfeited"
+                                ? " (Forfeited)"
+                                : b.depositStatus === "refunded"
+                                ? " (Refunded)"
+                                : ""}
+                            </span>
+                          )}
+                          {(b.finalPayment || 0) > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+                              Final: {formatNpr(b.finalPayment)}
+                            </span>
+                          )}
+                          {(b.tipAmount || 0) > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-white/85">
+                              Tip: {formatNpr(b.tipAmount)}
+                            </span>
+                          )}
+                        </div>
+                        {b.paymentMethod && (
+                          <span className="text-[10px] uppercase font-mono tracking-wider text-white/55 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                            {getPaymentMethodLabel(b.paymentMethod)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {/* Referral Attribution Highlight */}
                     {(b.referredByName || b.referredByEmail) && (
                       <div className="col-span-full pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1760,11 +1894,11 @@ export default function BookingsEngine({
                                 <button
                                   type="button"
                                   disabled={isUpdatingBooking === b._id}
-                                  onClick={() => onUpdateStatus(b._id, "completed")}
-                                  className="min-h-[40px] bg-white/15 hover:bg-white/25 text-white px-4 py-2 rounded-xl text-xs font-medium uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
+                                  onClick={() => onCompleteSession(b)}
+                                  className="min-h-[40px] bg-emerald-500 hover:bg-emerald-400 text-black px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 shadow-md"
                                 >
-                                  <CheckCircle2 size={13} />
-                                  <span>Mark Completed</span>
+                                  <Banknote size={14} />
+                                  <span>Complete &amp; Pay</span>
                                 </button>
                                 <button
                                   type="button"

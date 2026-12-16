@@ -75,7 +75,14 @@ import NotificationPreviewModal from "@/components/ui/NotificationPreviewModal";
 import ManualBookingModal, { type ManualBookingPrefill } from "@/components/ui/ManualBookingModal";
 import CalendarBlockModal from "@/components/ui/CalendarBlockModal";
 import EditBookingModal from "@/components/ui/EditBookingModal";
-import type { CalendarBlock } from "@/types/supabase";
+import CompleteSessionModal, {
+  type CompleteSessionPayload,
+} from "@/components/ui/CompleteSessionModal";
+import type {
+  CalendarBlock,
+  SettlementEntry,
+  SettlementEntryType,
+} from "@/types/supabase";
 import ConfirmBookingModal, {
   type ConfirmBookingSchedulePayload,
 } from "@/components/ui/ConfirmBookingModal";
@@ -200,6 +207,8 @@ export default function CustomAdminDashboard() {
   const [healingProjects, setHealingProjects] = useState<HealingProject[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [calendarBlocks, setCalendarBlocks] = useState<CalendarBlock[]>([]);
+  const [settlementEntries, setSettlementEntries] = useState<SettlementEntry[]>([]);
+  const [completingBooking, setCompletingBooking] = useState<Booking | null>(null);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
   const [blockModalPrefill, setBlockModalPrefill] = useState<{
     date?: string;
@@ -356,6 +365,7 @@ export default function CustomAdminDashboard() {
         projectData,
         bookRes,
         blocksRes,
+        settlementsRes,
         staffRes,
       ] = await Promise.all([
         getSiteSettings(false),
@@ -366,6 +376,7 @@ export default function CustomAdminDashboard() {
         role === "artist" ? Promise.resolve(null) : getAllHealingProjects(false),
         fetch("/api/admin/bookings"),
         fetch("/api/admin/calendar-blocks"),
+        fetch("/api/admin/settlements"),
         role === "admin" ? fetch("/api/admin/staff") : Promise.resolve(null),
       ]);
 
@@ -409,6 +420,11 @@ export default function CustomAdminDashboard() {
       if (blocksRes && blocksRes.ok) {
         const blocksJson = await blocksRes.json();
         setCalendarBlocks(blocksJson.blocks || []);
+      }
+
+      if (settlementsRes && settlementsRes.ok) {
+        const settlementJson = await settlementsRes.json();
+        setSettlementEntries(settlementJson.entries || []);
       }
 
       if (staffRes && staffRes.ok) {
@@ -531,6 +547,8 @@ export default function CustomAdminDashboard() {
     setCurrentUser(null);
     setBookings([]);
     setCalendarBlocks([]);
+    setSettlementEntries([]);
+    setCompletingBooking(null);
     setStaffList([]);
     setAnalyticsData(null);
     setActiveTab("overview");
@@ -1282,6 +1300,13 @@ export default function CustomAdminDashboard() {
           requestedTimeSlot: payload.requestedTimeSlot,
           preferredArtist: payload.preferredArtist,
           adminNotes: payload.adminNotes,
+          ...(payload.depositAmount !== undefined
+            ? {
+                depositAmount: payload.depositAmount,
+                depositStatus: payload.depositStatus,
+                paymentMethod: payload.paymentMethod,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -1302,6 +1327,13 @@ export default function CustomAdminDashboard() {
                   requestedTimeSlot: payload.requestedTimeSlot,
                   preferredArtist: payload.preferredArtist,
                   adminNotes: payload.adminNotes,
+                  ...(payload.depositAmount !== undefined
+                    ? {
+                        depositAmount: payload.depositAmount,
+                        depositStatus: payload.depositStatus,
+                        paymentMethod: payload.paymentMethod,
+                      }
+                    : {}),
                 }
             : b
         )
@@ -1329,6 +1361,119 @@ export default function CustomAdminDashboard() {
       }
     } finally {
       setIsUpdatingBooking(null);
+    }
+  };
+
+  const handleCompleteBookingWithPayment = async (
+    payload: CompleteSessionPayload
+  ) => {
+    setIsUpdatingBooking(payload.id);
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: payload.id,
+          status: "completed",
+          depositAmount: payload.depositAmount,
+          depositStatus: payload.depositStatus,
+          finalPayment: payload.finalPayment,
+          tipAmount: payload.tipAmount,
+          paymentMethod: payload.paymentMethod,
+          adminNotes: payload.adminNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to complete session");
+      }
+
+      const syncedBooking: Booking | undefined = data.booking;
+      setBookings((prev) =>
+        prev.map((b) =>
+          b._id === payload.id
+            ? syncedBooking
+              ? { ...b, ...syncedBooking }
+              : {
+                  ...b,
+                  status: "completed",
+                  depositAmount: payload.depositAmount,
+                  depositStatus: payload.depositStatus,
+                  finalPayment: payload.finalPayment,
+                  tipAmount: payload.tipAmount,
+                  paymentMethod: payload.paymentMethod,
+                  adminNotes: payload.adminNotes,
+                }
+            : b
+        )
+      );
+
+      const liveSent = Boolean(data.notification?.deliveredLive);
+      const totalCollected = payload.finalPayment + payload.tipAmount;
+      const amountLabel =
+        totalCollected > 0
+          ? ` (Rs. ${totalCollected.toLocaleString("en-US")})`
+          : "";
+      showToast(
+        liveSent
+          ? `Session completed${amountLabel} — Aftercare email sent!`
+          : `Session completed${amountLabel} and logged to settlement!`
+      );
+      if (currentUserRoleRef.current !== "artist") {
+        loadAnalytics();
+      }
+    } finally {
+      setIsUpdatingBooking(null);
+    }
+  };
+
+  const handleAddSettlementEntry = async (entry: {
+    entryMonth: string;
+    artistName: string;
+    entryType: SettlementEntryType;
+    label: string;
+    amount: number;
+    entryDate: string;
+    notes: string;
+  }): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/admin/settlements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", ...entry }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.entry) {
+        setSettlementEntries((prev) => [data.entry, ...prev]);
+        showToast(
+          `Recorded ${entry.label} (Rs. ${entry.amount.toLocaleString("en-US")}) for ${entry.artistName}.`
+        );
+        return true;
+      }
+      showToast(data?.error || "Could not save settlement entry");
+      return false;
+    } catch {
+      showToast("Network error saving settlement entry");
+      return false;
+    }
+  };
+
+  const handleDeleteSettlementEntry = async (id: string) => {
+    try {
+      const res = await fetch("/api/admin/settlements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setSettlementEntries((prev) => prev.filter((e) => e.id !== id));
+        showToast("Settlement entry removed.");
+      } else {
+        showToast(data?.error || "Could not remove settlement entry");
+      }
+    } catch {
+      showToast("Network error removing settlement entry");
     }
   };
 
@@ -3704,6 +3849,7 @@ export default function CustomAdminDashboard() {
               bookings={scopedBookings}
               artists={artists}
               calendarBlocks={calendarBlocks}
+              settlementEntries={settlementEntries}
               settings={settings}
               isAdmin={isAdmin}
               isArtist={isArtist}
@@ -3712,8 +3858,11 @@ export default function CustomAdminDashboard() {
               onOpenManualBooking={openManualBooking}
               onOpenBlockModal={openBlockModal}
               onDeleteBlock={handleDeleteCalendarBlock}
+              onAddSettlementEntry={handleAddSettlementEntry}
+              onDeleteSettlementEntry={handleDeleteSettlementEntry}
               onUpdateStatus={handleUpdateBookingStatus}
               onRequestConfirm={setConfirmingBooking}
+              onCompleteSession={setCompletingBooking}
               onEditBooking={(b) => {
                 setEditingBooking(b);
                 setIsEditBookingOpen(true);
@@ -3862,6 +4011,14 @@ export default function CustomAdminDashboard() {
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
         existingBookings={bookings}
         maxBookingsPerSlot={settings.maxBookingsPerSlot}
+      />
+
+      {/* Complete Session & Record Payment Modal */}
+      <CompleteSessionModal
+        isOpen={!!completingBooking}
+        booking={completingBooking}
+        onClose={() => setCompletingBooking(null)}
+        onComplete={handleCompleteBookingWithPayment}
       />
 
       {/* Edit Booking Details Modal */}
