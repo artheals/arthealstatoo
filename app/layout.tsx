@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
 import ClientLayoutWrapper from "@/components/ClientLayoutWrapper";
-import { getSiteSettings } from "@/lib/supabase/queries";
+import { getCachedSiteSettings } from "@/lib/supabase/server-queries";
 
 import { getSiteUrl } from "@/lib/site-url";
 
@@ -64,7 +64,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const settings = await getSiteSettings();
+  const settings = await getCachedSiteSettings();
   const phone = settings?.phone || "";
 
   return (
@@ -77,7 +77,7 @@ export default async function RootLayout({
         `}} />
       </head>
       <body className="font-sans min-h-screen flex flex-col selection:bg-white selection:text-black no-scrollbar">
-        <ClientLayoutWrapper phone={phone}>
+        <ClientLayoutWrapper settings={settings} phone={phone}>
           {children}
         </ClientLayoutWrapper>
       </body>

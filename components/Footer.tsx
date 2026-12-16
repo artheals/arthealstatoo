@@ -9,14 +9,20 @@ import { resolveStudioMapsUrl } from "@/components/StudioLocationMap";
 
 import StudioStatusBadge from "./StudioStatusBadge";
 
-export default function Footer() {
-  const [settings, setSettings] = useState<SiteSettings | null>(null);
+export default function Footer({
+  initialSettings,
+}: {
+  initialSettings?: SiteSettings | null;
+} = {}) {
+  const [fetchedSettings, setFetchedSettings] = useState<SiteSettings | null>(null);
+  const settings = initialSettings !== undefined ? initialSettings : fetchedSettings;
 
   useEffect(() => {
+    if (initialSettings !== undefined) return;
     getSiteSettings().then((data) => {
-      if (data) setSettings(data);
+      if (data) setFetchedSettings(data);
     }).catch(() => {});
-  }, []);
+  }, [initialSettings]);
 
   const studioName = settings?.studioName || "Art Heals Tattoo Studio";
   const tagline = settings?.tagline || "Tattoo Studio & Gallery — Kathmandu, Nepal. Walk-ins & Appointments.";

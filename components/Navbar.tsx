@@ -22,20 +22,26 @@ const navLinks = [
   { name: "Book a Session", href: "/inquire" },
 ] as const;
 
-export default function Navbar() {
+export default function Navbar({
+  initialSettings,
+}: {
+  initialSettings?: SiteSettings | null;
+} = {}) {
   const pathname = usePathname();
   const { scrollY } = useScroll();
   const [isHidden, setIsHidden] = useState(false);
   const [showLogo, setShowLogo] = useState(true);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [fetchedSettings, setFetchedSettings] = useState<SiteSettings | null>(null);
+  const settings = initialSettings !== undefined ? initialSettings : fetchedSettings;
 
   useEffect(() => {
+    if (initialSettings !== undefined) return;
     getSiteSettings().then((data) => {
-      if (data) setSettings(data);
+      if (data) setFetchedSettings(data);
     }).catch(() => {});
-  }, []);
+  }, [initialSettings]);
 
   // Logo scale on scroll
   const logoScale = useTransform(scrollY, [0, 200], [1, 0.4]);

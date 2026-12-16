@@ -6,13 +6,16 @@ import Footer from "@/components/Footer";
 import SmoothScroll from "@/components/SmoothScroll";
 import CustomCursor from "@/components/CustomCursor";
 import WhatsAppButton from "@/components/ui/WhatsAppButton";
+import type { SiteSettings } from "@/lib/supabase/queries";
 
 export default function ClientLayoutWrapper({
   children,
   phone,
+  settings,
 }: {
   children: React.ReactNode;
   phone?: string;
+  settings?: SiteSettings | null;
 }) {
   const pathname = usePathname();
   const isAdmin = pathname?.startsWith("/admin");
@@ -25,9 +28,9 @@ export default function ClientLayoutWrapper({
     <div className="min-h-screen flex flex-col">
       <CustomCursor />
       <SmoothScroll>
-        <Navbar />
+        <Navbar initialSettings={settings} />
         <main className="flex-grow">{children}</main>
-        <Footer />
+        <Footer initialSettings={settings} />
         <WhatsAppButton phone={phone} />
       </SmoothScroll>
     </div>
