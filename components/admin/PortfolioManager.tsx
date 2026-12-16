@@ -26,6 +26,7 @@ import {
 import EditArtworkModal from "@/components/ui/EditArtworkModal";
 import CustomSelect from "@/components/ui/CustomSelect";
 import AdminPaginationBar from "@/components/admin/AdminPaginationBar";
+import { SELECTED_WORKS_LIMIT_OPTIONS } from "@/lib/selected-works";
 
 const PORTFOLIO_PAGE_SIZE_OPTIONS = [12, 24, 48] as const;
 
@@ -33,11 +34,13 @@ interface PortfolioManagerProps {
   artworks: Artwork[];
   categories: string[];
   artists: Artist[];
+  featuredLimit: number;
   isSavingCategories: boolean;
   onSaveCategories: (list: string[]) => Promise<void>;
   onRenameCategory: (oldTitle: string, newTitle: string) => Promise<void>;
   onDeleteArtwork: (id: string) => void;
   onToggleFeatured: (artwork: Artwork) => Promise<void>;
+  onChangeFeaturedLimit: (nextLimit: number) => Promise<void>;
   onRefresh: (toastMessage: string) => Promise<void>;
   onRequestRemoveCategory: (index: number, usageCount: number) => void;
 }
@@ -46,14 +49,17 @@ export default function PortfolioManager({
   artworks,
   categories,
   artists,
+  featuredLimit,
   isSavingCategories,
   onSaveCategories,
   onRenameCategory,
   onDeleteArtwork,
   onToggleFeatured,
+  onChangeFeaturedLimit,
   onRefresh,
   onRequestRemoveCategory,
 }: PortfolioManagerProps) {
+  const [isSavingLimit, setIsSavingLimit] = useState(false);
   const [newCatInput, setNewCatInput] = useState("");
   const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -188,6 +194,18 @@ export default function PortfolioManager({
     }
   };
 
+  const handleLimitSelect = async (nextLimit: number) => {
+    if (nextLimit === featuredLimit || isSavingLimit) return;
+    setIsSavingLimit(true);
+    try {
+      await onChangeFeaturedLimit(nextLimit);
+    } finally {
+      setIsSavingLimit(false);
+    }
+  };
+
+  const isOverFeaturedLimit = featuredCount > featuredLimit;
+
   return (
     <div className="flex flex-col gap-10">
       {/* Top Action & Curation Summary Bar */}
@@ -195,16 +213,56 @@ export default function PortfolioManager({
         <div className="flex flex-wrap items-center gap-3">
           <div
             className={`px-3.5 py-2 rounded-xl border text-xs font-mono flex items-center gap-2 ${
-              featuredCount > 0
+              isOverFeaturedLimit
+                ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
+                : featuredCount > 0
                 ? "bg-[#C5A059]/15 border-[#C5A059]/35 text-[#C5A059]"
                 : "bg-white/5 border-white/10 text-white/60"
             }`}
           >
-            <Star size={14} className={featuredCount > 0 ? "fill-[#C5A059]" : ""} />
+            <Star
+              size={14}
+              className={
+                isOverFeaturedLimit
+                  ? "fill-amber-300"
+                  : featuredCount > 0
+                  ? "fill-[#C5A059]"
+                  : ""
+              }
+            />
             <span>
-              Homepage Featured: <strong>{featuredCount} / 6</strong>
+              Homepage Featured: <strong>{featuredCount} / {featuredLimit}</strong>
             </span>
           </div>
+
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/15 bg-black/50">
+            <label
+              htmlFor="selected-works-limit-select"
+              className="text-[10px] font-sans uppercase tracking-wider text-white/55 whitespace-nowrap"
+            >
+              Homepage Limit
+            </label>
+            <select
+              id="selected-works-limit-select"
+              data-testid="selected-works-limit-select"
+              value={featuredLimit}
+              disabled={isSavingLimit}
+              onChange={(e) => void handleLimitSelect(Number(e.target.value))}
+              className="min-h-[32px] bg-zinc-900 border border-white/15 focus:border-[#C5A059] rounded-lg px-2.5 py-1 text-xs font-mono text-white outline-none cursor-pointer disabled:opacity-50"
+            >
+              {SELECTED_WORKS_LIMIT_OPTIONS.map((opt) => (
+                <option key={opt} value={opt} className="bg-zinc-950 text-white">
+                  {opt} pieces
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {isOverFeaturedLimit && (
+            <span className="text-[11px] font-sans text-amber-300/90">
+              Showing newest {featuredLimit} starred pieces on Homepage.
+            </span>
+          )}
 
           <Link
             href="/gallery"
@@ -623,6 +681,7 @@ export default function PortfolioManager({
         categories={categories}
         artists={artists}
         featuredCount={featuredCount}
+        featuredLimit={featuredLimit}
         onClose={() => {
           setIsModalOpen(false);
           setEditingArtwork(null);

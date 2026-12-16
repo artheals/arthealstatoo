@@ -13,12 +13,14 @@ interface MediaGalleryHubProps {
   categories: string[];
   artists: Artist[];
   siteSettings: SiteSettings | null;
+  featuredLimit: number;
   isSavingCategories: boolean;
   onSaveCategories: (list: string[]) => Promise<void>;
   onRenameCategory: (oldTitle: string, newTitle: string) => Promise<void>;
   onRequestRemoveCategory: (index: number, usageCount: number) => void;
   onDeleteArtwork: (id: string) => void;
   onToggleFeatured: (artwork: Artwork) => Promise<void>;
+  onChangeFeaturedLimit: (nextLimit: number) => Promise<void>;
   onRefresh: (toastMessage: string) => Promise<void>;
   onSiteMediaUpdated: (
     slot: "hero" | "studioHome" | "studioInterior" | "studioWorkstation",
@@ -40,12 +42,14 @@ export default function MediaGalleryHub({
   categories,
   artists,
   siteSettings,
+  featuredLimit,
   isSavingCategories,
   onSaveCategories,
   onRenameCategory,
   onRequestRemoveCategory,
   onDeleteArtwork,
   onToggleFeatured,
+  onChangeFeaturedLimit,
   onRefresh,
   onSiteMediaUpdated,
   onRequestConfirm,
@@ -140,12 +144,14 @@ export default function MediaGalleryHub({
           artworks={artworks}
           categories={categories}
           artists={artists}
+          featuredLimit={featuredLimit}
           isSavingCategories={isSavingCategories}
           onSaveCategories={onSaveCategories}
           onRenameCategory={onRenameCategory}
           onRequestRemoveCategory={onRequestRemoveCategory}
           onDeleteArtwork={onDeleteArtwork}
           onToggleFeatured={onToggleFeatured}
+          onChangeFeaturedLimit={onChangeFeaturedLimit}
           onRefresh={onRefresh}
         />
       ) : (

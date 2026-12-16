@@ -4,11 +4,31 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth/requireStaff";
 import { validateImageFile } from "@/lib/upload";
 import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
+import {
+  DEFAULT_SELECTED_WORKS_LIMIT,
+  SELECTED_WORKS_LIMIT_OPTIONS,
+  isSelectedWorksLimitOption,
+  normalizeSelectedWorksLimit,
+} from "@/lib/selected-works";
 import type { Database } from "@/types/supabase";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_FEATURED_ARTWORKS = 6;
+
+async function getSelectedWorksLimit(): Promise<number> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("site_settings")
+      .select("selected_works_limit")
+      .limit(1)
+      .maybeSingle();
+
+    if (error || !data) return DEFAULT_SELECTED_WORKS_LIMIT;
+    return normalizeSelectedWorksLimit(data.selected_works_limit);
+  } catch {
+    return DEFAULT_SELECTED_WORKS_LIMIT;
+  }
+}
 
 async function countFeaturedArtworks(excludeId?: string): Promise<number> {
   let query = supabaseAdmin
@@ -63,17 +83,69 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
+    if (action === "set_featured_limit") {
+      const rawLimit = Number(formData.get("limit"));
+      if (!Number.isInteger(rawLimit) || !isSelectedWorksLimitOption(rawLimit)) {
+        return NextResponse.json(
+          {
+            error: `Selected Works limit must be one of: ${SELECTED_WORKS_LIMIT_OPTIONS.join(", ")}.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const { data: existing } = await supabaseAdmin
+        .from("site_settings")
+        .select("id")
+        .limit(1)
+        .maybeSingle();
+
+      const mutation = existing
+        ? await supabaseAdmin
+            .from("site_settings")
+            .update({
+              selected_works_limit: rawLimit,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existing.id)
+        : await supabaseAdmin.from("site_settings").insert({
+            selected_works_limit: rawLimit,
+            updated_at: new Date().toISOString(),
+          });
+
+      if (mutation.error) {
+        const msg = mutation.error.message || "";
+        if (msg.includes("selected_works_limit") || mutation.error.code === "42703") {
+          return NextResponse.json(
+            {
+              error:
+                "Database migration required: add the selected_works_limit column to site_settings in Supabase SQL Editor first.",
+            },
+            { status: 400 }
+          );
+        }
+        throw new Error(msg);
+      }
+
+      revalidatePath("/");
+      revalidatePath("/gallery");
+      return NextResponse.json({ success: true, limit: rawLimit });
+    }
+
     if (action === "toggle_featured") {
       const id = ((formData.get("id") as string) || "").trim();
       const featured = formData.get("featured") === "true";
       if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
 
       if (featured) {
-        const currentCount = await countFeaturedArtworks(id);
-        if (currentCount >= MAX_FEATURED_ARTWORKS) {
+        const [currentCount, maxFeatured] = await Promise.all([
+          countFeaturedArtworks(id),
+          getSelectedWorksLimit(),
+        ]);
+        if (currentCount >= maxFeatured) {
           return NextResponse.json(
             {
-              error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to swap it.`,
+              error: `All ${maxFeatured} Homepage featured slots are filled — increase the Homepage limit or unstar one piece first.`,
             },
             { status: 400 }
           );
@@ -146,11 +218,14 @@ export async function POST(req: Request) {
       if (!id) return NextResponse.json({ error: "Missing artwork ID" }, { status: 400 });
 
       if (featured) {
-        const currentCount = await countFeaturedArtworks(id);
-        if (currentCount >= MAX_FEATURED_ARTWORKS) {
+        const [currentCount, maxFeatured] = await Promise.all([
+          countFeaturedArtworks(id),
+          getSelectedWorksLimit(),
+        ]);
+        if (currentCount >= maxFeatured) {
           return NextResponse.json(
             {
-              error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to swap it.`,
+              error: `All ${maxFeatured} Homepage featured slots are filled — increase the Homepage limit or unstar one piece first.`,
             },
             { status: 400 }
           );
@@ -197,11 +272,14 @@ export async function POST(req: Request) {
     }
 
     if (featured) {
-      const currentCount = await countFeaturedArtworks();
-      if (currentCount >= MAX_FEATURED_ARTWORKS) {
+      const [currentCount, maxFeatured] = await Promise.all([
+        countFeaturedArtworks(),
+        getSelectedWorksLimit(),
+      ]);
+      if (currentCount >= maxFeatured) {
         return NextResponse.json(
           {
-            error: `All ${MAX_FEATURED_ARTWORKS} Homepage featured slots are filled — unstar one piece first to feature a new one.`,
+            error: `All ${maxFeatured} Homepage featured slots are filled — increase the Homepage limit or unstar one piece first.`,
           },
           { status: 400 }
         );

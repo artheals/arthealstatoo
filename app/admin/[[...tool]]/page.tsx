@@ -55,6 +55,7 @@ import {
   type SiteSettings,
 } from "@/lib/supabase/queries";
 import { supabase } from "@/lib/supabase/client";
+import { normalizeSelectedWorksLimit } from "@/lib/selected-works";
 import ConfirmationModal, { type ConfirmationVariant } from "@/components/ui/ConfirmationModal";
 import MediaGalleryHub from "@/components/admin/MediaGalleryHub";
 import BookingsEngine from "@/components/admin/BookingsEngine";
@@ -627,10 +628,46 @@ export default function CustomAdminDashboard() {
     }
   };
 
+  const selectedWorksLimit = normalizeSelectedWorksLimit(
+    siteMediaSettings?.selectedWorksLimit
+  );
+
+  const handleChangeFeaturedLimit = async (nextLimit: number) => {
+    const previousLimit = selectedWorksLimit;
+    setSiteMediaSettings((prev) => ({
+      ...(prev || {}),
+      selectedWorksLimit: nextLimit,
+    }));
+    try {
+      const fd = new FormData();
+      fd.append("action", "set_featured_limit");
+      fd.append("limit", String(nextLimit));
+      const res = await fetch("/api/admin/artwork", { method: "POST", body: fd });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        showToast(`Homepage Selected Works limit updated to ${nextLimit} pieces.`);
+      } else {
+        setSiteMediaSettings((prev) => ({
+          ...(prev || {}),
+          selectedWorksLimit: previousLimit,
+        }));
+        showToast(data?.error || "Failed to update Homepage Selected Works limit");
+      }
+    } catch {
+      setSiteMediaSettings((prev) => ({
+        ...(prev || {}),
+        selectedWorksLimit: previousLimit,
+      }));
+      showToast("Error updating Homepage Selected Works limit");
+    }
+  };
+
   const handleToggleFeaturedArtwork = async (item: Artwork) => {
     const nextFeatured = !item.featured;
-    if (nextFeatured && artworks.filter((a) => a.featured).length >= 6) {
-      showToast("All 6 Homepage featured slots are filled — unstar one piece first to swap it.");
+    if (nextFeatured && artworks.filter((a) => a.featured).length >= selectedWorksLimit) {
+      showToast(
+        `All ${selectedWorksLimit} Homepage featured slots are filled — increase the Homepage limit or unstar one piece first.`
+      );
       return;
     }
     setArtworks((prev) =>
@@ -3089,12 +3126,14 @@ export default function CustomAdminDashboard() {
               categories={categories}
               artists={artists}
               siteSettings={siteMediaSettings}
+              featuredLimit={selectedWorksLimit}
               isSavingCategories={isSavingCategories}
               onSaveCategories={saveCategoriesToBackend}
               onRenameCategory={handleRenameCategory}
               onRequestRemoveCategory={handleRemoveCategory}
               onDeleteArtwork={handleDeleteArtwork}
               onToggleFeatured={handleToggleFeaturedArtwork}
+              onChangeFeaturedLimit={handleChangeFeaturedLimit}
               onRefresh={async (msg) => {
                 showToast(msg);
                 await loadData();

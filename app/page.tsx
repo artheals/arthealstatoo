@@ -10,6 +10,7 @@ import {
   imageUrl,
 } from "@/lib/supabase/queries";
 import { getCachedSiteSettings } from "@/lib/supabase/server-queries";
+import { normalizeSelectedWorksLimit } from "@/lib/selected-works";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -51,7 +52,7 @@ export default async function HomePage() {
   const [catsRes, settingsRes, featuredRes, artistsRes, storiesRes] = await Promise.allSettled([
     getAllCategories(),
     getCachedSiteSettings(),
-    getFeaturedArtwork(),
+    getFeaturedArtwork(undefined, 12),
     getAllArtists(),
     getAllHealingProjects(),
   ]);
@@ -62,11 +63,13 @@ export default async function HomePage() {
   const artistsData = artistsRes.status === "fulfilled" ? artistsRes.value : [];
   const storiesData = storiesRes.status === "fulfilled" ? storiesRes.value : [];
 
-  // Fallback to latest 6 real uploads when no pieces are explicitly starred as Featured
-  let artworkSource = featuredData;
+  const selectedWorksLimit = normalizeSelectedWorksLimit(siteSettings?.selectedWorksLimit);
+
+  // Fallback to latest real uploads when no pieces are explicitly starred as Featured
+  let artworkSource = featuredData.slice(0, selectedWorksLimit);
   if (artworkSource.length === 0) {
     try {
-      artworkSource = (await getAllArtwork()).slice(0, 6);
+      artworkSource = (await getAllArtwork()).slice(0, selectedWorksLimit);
     } catch {
       artworkSource = [];
     }

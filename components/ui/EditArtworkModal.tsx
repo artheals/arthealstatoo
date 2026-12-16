@@ -25,6 +25,7 @@ import {
   validateClientImageFile,
   MAX_SERVER_IMAGE_BYTES,
 } from "@/lib/image-optimize";
+import { DEFAULT_SELECTED_WORKS_LIMIT } from "@/lib/selected-works";
 
 interface EditArtworkModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ interface EditArtworkModalProps {
   categories: string[];
   artists: Artist[];
   featuredCount: number;
+  featuredLimit?: number;
   onClose: () => void;
   onCreateCategory: (name: string) => Promise<void>;
   onSaved: (message: string) => Promise<void>;
@@ -43,6 +45,7 @@ export default function EditArtworkModal({
   categories,
   artists,
   featuredCount,
+  featuredLimit = DEFAULT_SELECTED_WORKS_LIMIT,
   onClose,
   onCreateCategory,
   onSaved,
@@ -87,11 +90,11 @@ export default function EditArtworkModal({
       setTitle("");
       setStyle("");
       setArtistId("");
-      setFeatured(featuredCount < 6);
+      setFeatured(featuredCount < featuredLimit);
       setDescription("");
       setPreviewUrl(null);
     }
-  }, [isOpen, artwork, featuredCount]);
+  }, [isOpen, artwork, featuredCount, featuredLimit]);
 
   // Revoke object URLs created for local file previews
   useEffect(() => {
@@ -169,7 +172,7 @@ export default function EditArtworkModal({
 
   const otherFeaturedCount =
     isEditing && artwork?.featured ? Math.max(0, featuredCount - 1) : featuredCount;
-  const isFeaturedCapReached = !featured && otherFeaturedCount >= 6;
+  const isFeaturedCapReached = !featured && otherFeaturedCount >= featuredLimit;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -495,8 +498,8 @@ export default function EditArtworkModal({
                       }`}
                     >
                       {isFeaturedCapReached
-                        ? "All 6 Homepage slots are filled — unstar an existing piece first to feature this one."
-                        : `Up to 6 starred pieces showcase on the front page (${featuredCount} / 6 starred).`}
+                        ? `All ${featuredLimit} Homepage slots are filled — increase the Homepage limit or unstar an existing piece first.`
+                        : `Up to ${featuredLimit} starred pieces showcase on the front page (${featuredCount} / ${featuredLimit} starred).`}
                     </span>
                   </div>
                 </div>

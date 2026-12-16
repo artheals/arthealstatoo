@@ -35,6 +35,7 @@ export interface Database {
           studio_image_url: string | null;
           studio_page_interior_image_url: string | null;
           studio_page_workstation_image_url: string | null;
+          selected_works_limit?: number | null;
           updated_at: string;
         };
         Insert: {
@@ -62,6 +63,7 @@ export interface Database {
           studio_image_url?: string | null;
           studio_page_interior_image_url?: string | null;
           studio_page_workstation_image_url?: string | null;
+          selected_works_limit?: number | null;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["site_settings"]["Insert"]>;
@@ -382,6 +384,7 @@ export interface SiteSettings {
   studio_image_url?: string;
   studio_page_interior_image_url?: string;
   studio_page_workstation_image_url?: string;
+  selectedWorksLimit?: number;
 }
 
 export interface Booking {

@@ -100,11 +100,24 @@ export default function SelectedWorksCarousel({
     if (next !== safeMobileIndex) setMobileIndex(next);
   };
 
-  // Balanced multi-column desktop grid: 4 exact items -> 4 cols; otherwise clean 3-column studio grid (e.g., 6 items = 2x3)
+  // Balanced multi-column desktop grid across 6, 9, 10, and 12 featured items (zero awkward orphan cards)
   const desktopGridClass =
-    displayedWorks.length === 4
+    displayedWorks.length === 10
+      ? "md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-5 lg:gap-6"
+      : displayedWorks.length >= 11
+      ? "md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 lg:gap-7"
+      : displayedWorks.length === 4 || displayedWorks.length === 8
       ? "md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-7"
       : "md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8";
+
+  const desktopImageSizes =
+    displayedWorks.length === 10
+      ? "(max-width: 1024px) 50vw, (max-width: 1280px) 25vw, 20vw"
+      : displayedWorks.length >= 11
+      ? "(max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw"
+      : displayedWorks.length === 4 || displayedWorks.length === 8
+      ? "(max-width: 1024px) 50vw, 25vw"
+      : "(max-width: 1024px) 50vw, 33vw";
 
   const renderCard = (item: SelectedWorkCarouselItem, idx: number, sizes: string) => (
     <button
@@ -307,13 +320,7 @@ export default function SelectedWorksCarousel({
             >
               {displayedWorks.map((item, idx) => (
                 <div key={item.id} className="w-full h-full">
-                  {renderCard(
-                    item,
-                    idx,
-                    displayedWorks.length === 4
-                      ? "(max-width: 1024px) 50vw, 25vw"
-                      : "(max-width: 1024px) 50vw, 33vw"
-                  )}
+                  {renderCard(item, idx, desktopImageSizes)}
                 </div>
               ))}
             </motion.div>

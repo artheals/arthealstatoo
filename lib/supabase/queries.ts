@@ -1,4 +1,8 @@
 import { supabase } from "./client";
+import {
+  DEFAULT_SELECTED_WORKS_LIMIT,
+  normalizeSelectedWorksLimit,
+} from "@/lib/selected-works";
 import type {
   Category,
   Artwork,
@@ -122,6 +126,7 @@ export async function getSiteSettings(_useCdn?: boolean): Promise<SiteSettings |
       studio_image_url: data.studio_image_url ?? undefined,
       studio_page_interior_image_url: data.studio_page_interior_image_url ?? undefined,
       studio_page_workstation_image_url: data.studio_page_workstation_image_url ?? undefined,
+      selectedWorksLimit: normalizeSelectedWorksLimit(data.selected_works_limit),
       heroImage: data.hero_image_url ? { url: data.hero_image_url } : undefined,
       editorialImage: data.editorial_image_url ? { url: data.editorial_image_url } : undefined,
       studioImage: data.studio_image_url ? { url: data.studio_image_url } : undefined,
@@ -201,8 +206,12 @@ export async function getAllArtwork(_useCdn?: boolean): Promise<Artwork[]> {
   }
 }
 
-export async function getFeaturedArtwork(_useCdn?: boolean): Promise<Artwork[]> {
+export async function getFeaturedArtwork(
+  _useCdn?: boolean,
+  limit = DEFAULT_SELECTED_WORKS_LIMIT
+): Promise<Artwork[]> {
   void _useCdn;
+  const safeLimit = Math.max(1, Math.min(24, Math.floor(limit) || DEFAULT_SELECTED_WORKS_LIMIT));
   try {
     const { data, error } = await supabase
       .from("artworks")
@@ -219,7 +228,7 @@ export async function getFeaturedArtwork(_useCdn?: boolean): Promise<Artwork[]> 
       `)
       .eq("featured", true)
       .order("created_at", { ascending: false })
-      .limit(6);
+      .limit(safeLimit);
 
     if (error || !data) {
       return [];
