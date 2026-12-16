@@ -11,25 +11,46 @@ import {
   AlertCircle,
   Sparkles,
   ShieldAlert,
+  PauseCircle,
+  Plus,
+  AlertTriangle,
 } from "lucide-react";
-import type { Booking } from "@/lib/supabase/queries";
+import type { Booking, CalendarBlock } from "@/types/supabase";
 import {
   getStudioDateString,
   buildSlotRangeLabel,
   suggestStartAndDuration,
+  shiftDateString,
+  normalizeArtistKey,
 } from "@/lib/slots";
+import { formatBsFull, formatBsShort } from "@/lib/nepali-date";
 import SessionTimePicker from "@/components/ui/SessionTimePicker";
+
+export interface ManualBookingPrefill {
+  date?: string;
+  slot?: string;
+  artist?: string;
+  clientName?: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  placement?: string;
+  size?: string;
+  concept?: string;
+  status?: "confirmed" | "hold" | "completed";
+}
 
 interface ManualBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (booking: Booking) => void;
+  onSuccess: (booking: Booking, allCreated?: Booking[]) => void;
   artists?: { id: string; name: string }[];
   slotOptions?: string[];
   openTime?: string;
   closeTime?: string;
   initialDate?: string;
   initialSlot?: string;
+  prefill?: ManualBookingPrefill | null;
+  calendarBlocks?: CalendarBlock[];
   existingBookings?: Booking[];
   maxBookingsPerSlot?: number;
   currentUser?: {
@@ -67,6 +88,8 @@ export default function ManualBookingModal({
   closeTime = "20:00",
   initialDate,
   initialSlot,
+  prefill = null,
+  calendarBlocks = [],
   existingBookings = [],
   maxBookingsPerSlot = 2,
   currentUser = null,
@@ -79,6 +102,8 @@ export default function ManualBookingModal({
   const [clientPhone, setClientPhone] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [requestedDate, setRequestedDate] = useState(() => getStudioDateString(0));
+  const [additionalDates, setAdditionalDates] = useState<string[]>([]);
+  const [customExtraDate, setCustomExtraDate] = useState("");
 
   // Time Selection (Immediate Walk-in vs Scheduled Start Time + Duration)
   const [slotType, setSlotType] = useState<"immediate" | "scheduled">(
@@ -98,7 +123,7 @@ export default function ManualBookingModal({
   const [placement, setPlacement] = useState("");
   const [size, setSize] = useState("");
   const [concept, setConcept] = useState("");
-  const [status, setStatus] = useState<"confirmed" | "completed" | "pending">(
+  const [status, setStatus] = useState<"confirmed" | "hold" | "completed" | "pending">(
     isArtist ? "pending" : "confirmed"
   );
   const [adminNotes, setAdminNotes] = useState("");
@@ -111,20 +136,26 @@ export default function ManualBookingModal({
     if (!isOpen) return;
 
     const artistMode = currentUser?.role === "artist";
-    const hasPrefillSlot = Boolean(initialSlot && initialSlot.trim());
+    const resolvedDate = prefill?.date || initialDate || getStudioDateString(0);
+    const resolvedSlot = prefill?.slot || initialSlot;
+    const hasPrefillSlot = Boolean(resolvedSlot && resolvedSlot.trim());
     const hasFutureDatePrefill = Boolean(
-      initialDate && initialDate !== getStudioDateString(0)
+      resolvedDate && resolvedDate !== getStudioDateString(0)
     );
-    setClientName("");
-    setClientPhone("");
-    setClientEmail("");
-    setRequestedDate(initialDate || getStudioDateString(0));
+    setClientName(prefill?.clientName || "");
+    setClientPhone(prefill?.clientPhone || "");
+    setClientEmail(prefill?.clientEmail || "");
+    setRequestedDate(resolvedDate);
+    setAdditionalDates([]);
+    setCustomExtraDate("");
     setSlotType(
-      artistMode || hasPrefillSlot || hasFutureDatePrefill ? "scheduled" : "immediate"
+      artistMode || hasPrefillSlot || hasFutureDatePrefill || Boolean(prefill?.clientName)
+        ? "scheduled"
+        : "immediate"
     );
 
     const initial = suggestStartAndDuration({
-      existingSlot: initialSlot,
+      existingSlot: resolvedSlot,
       openTime,
       closeTime,
       preserveNonRangeAsCustom: true,
@@ -135,20 +166,23 @@ export default function ManualBookingModal({
     setCustomSlot(initial.customText);
 
     setPreferredArtist(
-      artistMode ? currentUser?.name || "Any Available Artist" : "Any Available Artist"
+      artistMode
+        ? currentUser?.name || "Any Available Artist"
+        : prefill?.artist || "Any Available Artist"
     );
     setReferredByName(currentUser?.name || "");
     setReferredByEmail(currentUser?.email || "");
-    setPlacement("");
-    setSize("");
-    setConcept("");
-    setStatus(artistMode ? "pending" : "confirmed");
+    setPlacement(prefill?.placement || "");
+    setSize(prefill?.size || "");
+    setConcept(prefill?.concept || "");
+    setStatus(artistMode ? "pending" : prefill?.status || "confirmed");
     setAdminNotes("");
     setError(null);
   }, [
     isOpen,
     initialDate,
     initialSlot,
+    prefill,
     openTime,
     closeTime,
     currentUser?.id,
@@ -232,6 +266,7 @@ export default function ManualBookingModal({
           clientEmail: clientEmail.trim(),
           bookingSource: source,
           requestedDate,
+          additionalDates: additionalDates.filter((d) => d && d !== requestedDate),
           requestedTimeSlot: timeSlot,
           preferredArtist,
           placement: placement.trim(),
@@ -252,7 +287,7 @@ export default function ManualBookingModal({
         throw new Error(data.error || "Failed to create reservation");
       }
 
-      onSuccess(data.booking);
+      onSuccess(data.booking, Array.isArray(data.bookings) ? data.bookings : [data.booking]);
       onClose();
     } catch (err: unknown) {
       const message =
@@ -441,9 +476,18 @@ export default function ManualBookingModal({
                       type="date"
                       required
                       value={requestedDate}
-                      onChange={(e) => setRequestedDate(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setRequestedDate(next);
+                        setAdditionalDates((prev) => prev.filter((d) => d !== next));
+                      }}
                       className="w-full min-h-[44px] bg-black/70 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none [color-scheme:dark]"
                     />
+                    {requestedDate && formatBsFull(requestedDate) && (
+                      <span className="text-[10px] font-mono text-[#C5A059] block">
+                        {formatBsFull(requestedDate)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -473,6 +517,139 @@ export default function ManualBookingModal({
                     </select>
                   </div>
                 </div>
+
+                {/* Multi-Day Sleeve / Consecutive Days Selector */}
+                {!isArtist && (
+                  <div className="pt-2 border-t border-white/10 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-white/50 text-[10px] font-mono uppercase tracking-wider">
+                        Multi-Day Sleeve / Extra Days ({1 + additionalDates.length}{" "}
+                        {1 + additionalDates.length === 1 ? "day" : "days"})
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {[1, 2, 3, 4, 5].map((days) => {
+                          const isSelected = 1 + additionalDates.length === days;
+                          return (
+                            <button
+                              key={days}
+                              type="button"
+                              onClick={() => {
+                                if (!requestedDate) return;
+                                if (days === 1) {
+                                  setAdditionalDates([]);
+                                } else {
+                                  const next: string[] = [];
+                                  for (let i = 1; i < days; i++) {
+                                    next.push(shiftDateString(requestedDate, i));
+                                  }
+                                  setAdditionalDates(next);
+                                  setSlotType("scheduled");
+                                }
+                              }}
+                              className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[10px] font-mono border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? "bg-[#C5A059] text-black border-[#C5A059] font-bold"
+                                  : "bg-white/5 text-white/60 border-white/10 hover:text-white"
+                              }`}
+                            >
+                              {days}d
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {additionalDates.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-200">
+                          Day 1: {requestedDate} ({formatBsShort(requestedDate)})
+                        </span>
+                        {additionalDates.map((d, idx) => (
+                          <span
+                            key={d}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/15 text-[10px] font-mono text-white/80"
+                          >
+                            <span>
+                              Day {idx + 2}: {d} ({formatBsShort(d)})
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${d}`}
+                              onClick={() =>
+                                setAdditionalDates((prev) => prev.filter((x) => x !== d))
+                              }
+                              className="text-white/40 hover:text-rose-400 cursor-pointer"
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="date"
+                            aria-label="Add custom extra session date"
+                            value={customExtraDate}
+                            onChange={(e) => setCustomExtraDate(e.target.value)}
+                            className="h-[28px] bg-black/70 border border-white/15 rounded-lg px-2 text-[10px] font-mono text-white [color-scheme:dark]"
+                          />
+                          <button
+                            type="button"
+                            disabled={!customExtraDate}
+                            onClick={() => {
+                              if (
+                                customExtraDate &&
+                                customExtraDate !== requestedDate &&
+                                !additionalDates.includes(customExtraDate) &&
+                                additionalDates.length < 9
+                              ) {
+                                setAdditionalDates((prev) =>
+                                  [...prev, customExtraDate].sort()
+                                );
+                                setSlotType("scheduled");
+                                setCustomExtraDate("");
+                              }
+                            }}
+                            className="h-[28px] px-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-mono inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <Plus size={10} /> Add
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Calendar Block / Artist Off-Day Advisory Warning */}
+                {(() => {
+                  const selectedSet = new Set([requestedDate, ...additionalDates]);
+                  const artistKey = normalizeArtistKey(preferredArtist);
+                  const matchingBlocks = calendarBlocks.filter((blk) => {
+                    if (!selectedSet.has(blk.blockDate)) return false;
+                    if (blk.scope === "studio") return true;
+                    return Boolean(
+                      artistKey && normalizeArtistKey(blk.artistName) === artistKey
+                    );
+                  });
+                  if (matchingBlocks.length === 0) return null;
+                  return (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px] flex items-start gap-2">
+                      <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                      <div className="flex flex-col gap-0.5">
+                        <strong className="text-amber-300 font-semibold">
+                          Calendar Notice on Selected Date(s):
+                        </strong>
+                        {matchingBlocks.slice(0, 3).map((blk) => (
+                          <span key={blk.id}>
+                            {blk.blockDate}:{" "}
+                            {blk.scope === "studio"
+                              ? `Studio — ${blk.title}`
+                              : `${blk.artistName || "Artist"} — ${blk.title}`}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Immediate Walk-in Indicator OR Start Time + Duration Picker */}
                 {slotType === "immediate" ? (
@@ -590,26 +767,38 @@ export default function ManualBookingModal({
                       <span>Pending Admin Approval</span>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => setStatus("confirmed")}
-                        className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
                           status === "confirmed"
                             ? "bg-emerald-500 text-black border-emerald-400 shadow-md"
-                            : "border-white/10 text-white/50 hover:bg-white/5"
+                            : "border-white/10 text-white/55 hover:bg-white/5"
                         }`}
                       >
-                        <Check size={13} />
+                        <Check size={12} />
                         <span>Confirmed</span>
                       </button>
                       <button
                         type="button"
+                        onClick={() => setStatus("hold")}
+                        className={`min-h-[42px] py-2 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          status === "hold"
+                            ? "bg-[#C5A059] text-black border-[#C5A059] shadow-md"
+                            : "border-white/10 text-white/55 hover:bg-white/5"
+                        }`}
+                      >
+                        <PauseCircle size={12} />
+                        <span>Hold</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setStatus("completed")}
-                        className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
                           status === "completed"
                             ? "bg-white text-black border-white shadow-md"
-                            : "border-white/10 text-white/50 hover:bg-white/5"
+                            : "border-white/10 text-white/55 hover:bg-white/5"
                         }`}
                       >
                         <span>Completed</span>
@@ -716,7 +905,17 @@ export default function ManualBookingModal({
                   ) : (
                     <>
                       <Check size={14} />
-                      <span>{isArtist ? "Submit Booking Request" : "Confirm & Block Slot"}</span>
+                      <span>
+                        {isArtist
+                          ? "Submit Booking Request"
+                          : status === "hold"
+                          ? additionalDates.length > 0
+                            ? `Hold ${1 + additionalDates.length} Days (Deposit)`
+                            : "Hold Date (Awaiting Deposit)"
+                          : additionalDates.length > 0
+                          ? `Confirm & Block ${1 + additionalDates.length} Days`
+                          : "Confirm & Block Slot"}
+                      </span>
                     </>
                   )}
                 </button>

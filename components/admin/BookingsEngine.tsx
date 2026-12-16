@@ -8,7 +8,9 @@ import {
   Search,
   X,
   List,
+  Calendar,
   CalendarDays,
+  CalendarOff,
   CalendarCheck,
   Clock,
   CheckCircle2,
@@ -32,8 +34,14 @@ import {
   User,
   Check,
   Send,
+  PauseCircle,
+  CopyPlus,
 } from "lucide-react";
 import { imageUrl, type Booking, type Artist } from "@/lib/supabase/queries";
+import type { CalendarBlock } from "@/types/supabase";
+import { formatBsFull, formatBsShort } from "@/lib/nepali-date";
+import StudioBookingCalendar from "@/components/admin/StudioBookingCalendar";
+import type { ManualBookingPrefill } from "@/components/ui/ManualBookingModal";
 import {
   getStudioDateString,
   getDayOfWeekForDate,
@@ -78,11 +86,15 @@ export interface BookingsEngineSettings {
 interface BookingsEngineProps {
   bookings: Booking[];
   artists: Artist[];
+  calendarBlocks: CalendarBlock[];
   settings: BookingsEngineSettings;
   isAdmin: boolean;
   isArtist: boolean;
+  currentArtistName?: string;
   isUpdatingBooking: string | null;
-  onOpenManualBooking: (prefill?: { date?: string; slot?: string }) => void;
+  onOpenManualBooking: (prefill?: ManualBookingPrefill) => void;
+  onOpenBlockModal: (prefill?: { date?: string; artistName?: string }) => void;
+  onDeleteBlock: (blockId: string) => Promise<void>;
   onUpdateStatus: (id: string, status: Booking["status"]) => void;
   onRequestConfirm: (booking: Booking) => void;
   onEditBooking: (booking: Booking) => void;
@@ -95,7 +107,7 @@ interface BookingsEngineProps {
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
-type StatusFilter = "all" | "pending" | "confirmed" | "completed" | "cancelled" | "archived";
+type StatusFilter = "all" | "pending" | "hold" | "confirmed" | "completed" | "cancelled" | "archived";
 type DateScope = "upcoming" | "today" | "past" | "all";
 
 function isHistoryStatusTab(tab: StatusFilter): boolean {
@@ -103,7 +115,7 @@ function isHistoryStatusTab(tab: StatusFilter): boolean {
 }
 
 function isLiveBooking(b: Booking): boolean {
-  return b.status === "pending" || b.status === "confirmed" || !b.status;
+  return b.status === "pending" || b.status === "hold" || b.status === "confirmed" || !b.status;
 }
 
 function matchesSearchQuery(b: Booking, q: string): boolean {
@@ -127,11 +139,15 @@ function matchesSearchQuery(b: Booking, q: string): boolean {
 export default function BookingsEngine({
   bookings,
   artists,
+  calendarBlocks,
   settings,
   isAdmin,
   isArtist,
+  currentArtistName,
   isUpdatingBooking,
   onOpenManualBooking,
+  onOpenBlockModal,
+  onDeleteBlock,
   onUpdateStatus,
   onRequestConfirm,
   onEditBooking,
@@ -143,7 +159,7 @@ export default function BookingsEngine({
 }: BookingsEngineProps) {
   const todayStr = getStudioDateString(0);
 
-  const [viewMode, setViewMode] = useState<"list" | "schedule">("list");
+  const [viewMode, setViewMode] = useState<"calendar" | "schedule" | "list">("calendar");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [walkInsOnly, setWalkInsOnly] = useState<boolean>(false);
   // Live tabs default to "upcoming" (Today + Future); history tabs auto-switch to "all"
@@ -234,6 +250,7 @@ export default function BookingsEngine({
     () => ({
       all: liveQueueBookings.length,
       pending: nonArchivedBookings.filter((b) => b.status === "pending" || !b.status).length,
+      hold: nonArchivedBookings.filter((b) => b.status === "hold").length,
       confirmed: nonArchivedBookings.filter((b) => b.status === "confirmed").length,
       completed: nonArchivedBookings.filter((b) => b.status === "completed").length,
       cancelled: nonArchivedBookings.filter((b) => b.status === "cancelled").length,
@@ -248,6 +265,7 @@ export default function BookingsEngine({
     return liveQueueBookings.filter((b) => {
       if ((b.requestedDate || "") >= todayStr) return false;
       if (statusFilter === "pending") return b.status === "pending" || !b.status;
+      if (statusFilter === "hold") return b.status === "hold";
       if (statusFilter === "confirmed") return b.status === "confirmed";
       return true;
     }).length;
@@ -498,17 +516,21 @@ export default function BookingsEngine({
     });
 
     const pendingCount = dayActive.filter((b) => b.status === "pending" || !b.status).length;
+    const holdCount = dayActive.filter((b) => b.status === "hold").length;
     const confirmedCount = dayActive.filter((b) => b.status === "confirmed").length;
+    const dayBlocks = calendarBlocks.filter((blk) => blk.blockDate === scheduleDate);
 
     return {
       totalActive: dayActive.length,
       pendingCount,
+      holdCount,
       confirmedCount,
       unassignedRequests,
       scheduledSessions,
       dayCancelled,
+      dayBlocks,
     };
-  }, [nonArchivedBookings, scheduleDate]);
+  }, [nonArchivedBookings, calendarBlocks, scheduleDate]);
 
   const buildBookingWhatsAppLink = (b: Booking) => {
     if (!b.clientPhone) return "";
@@ -571,23 +593,25 @@ export default function BookingsEngine({
             <button
               type="button"
               role="tab"
-              aria-selected={viewMode === "list"}
-              onClick={() => setViewMode("list")}
-              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                viewMode === "list"
+              data-testid="booking-view-calendar"
+              aria-selected={viewMode === "calendar"}
+              onClick={() => setViewMode("calendar")}
+              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                viewMode === "calendar"
                   ? "bg-white text-black shadow-sm"
                   : "text-white/60 hover:text-white"
               }`}
             >
-              <List size={14} />
-              <span>List View</span>
+              <Calendar size={14} />
+              <span>Month Calendar</span>
             </button>
             <button
               type="button"
               role="tab"
+              data-testid="booking-view-schedule"
               aria-selected={viewMode === "schedule"}
               onClick={() => setViewMode("schedule")}
-              className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
                 viewMode === "schedule"
                   ? "bg-white text-black shadow-sm"
                   : "text-white/60 hover:text-white"
@@ -595,6 +619,21 @@ export default function BookingsEngine({
             >
               <CalendarDays size={14} />
               <span>Day Schedule</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="booking-view-list"
+              aria-selected={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg text-xs font-sans uppercase tracking-wider font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-white text-black shadow-sm"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              <List size={14} />
+              <span>List View</span>
             </button>
           </div>
 
@@ -608,6 +647,31 @@ export default function BookingsEngine({
           </button>
         </div>
       </div>
+
+      {/* ================================================================ */}
+      {/* VIEW 0: MONTH CALENDAR (FULL STUDIO & ARTIST CALENDAR + BS DATE) */}
+      {/* ================================================================ */}
+      {viewMode === "calendar" && (
+        <StudioBookingCalendar
+          bookings={bookings}
+          artists={artists}
+          calendarBlocks={calendarBlocks}
+          closedDays={settings.closedDays}
+          blockedDates={settings.blockedDates}
+          isAdmin={isAdmin}
+          isArtist={isArtist}
+          currentArtistName={currentArtistName}
+          onSelectDaySchedule={(date) => {
+            setScheduleDate(date);
+            setViewMode("schedule");
+          }}
+          onOpenManualBooking={onOpenManualBooking}
+          onOpenBlockModal={onOpenBlockModal}
+          onDeleteBlock={onDeleteBlock}
+          onRequestConfirm={onRequestConfirm}
+          onEditBooking={onEditBooking}
+        />
+      )}
 
       {/* ================================================================ */}
       {/* VIEW 1: DAY SCHEDULE (DAILY STUDIO DIARY)                        */}
@@ -667,6 +731,11 @@ export default function BookingsEngine({
                     day: "numeric",
                     year: "numeric",
                   })}
+                  {formatBsFull(scheduleDate) && (
+                    <span className="ml-2 text-xs font-mono text-[#C5A059] align-middle">
+                      • {formatBsFull(scheduleDate)}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] font-mono text-white/45 flex flex-wrap md:justify-end gap-x-3 gap-y-0.5">
                   <span>
@@ -674,6 +743,12 @@ export default function BookingsEngine({
                   </span>
                   <span>•</span>
                   <span className="text-emerald-400">{dayScheduleData.confirmedCount} confirmed</span>
+                  {dayScheduleData.holdCount > 0 && (
+                    <>
+                      <span>•</span>
+                      <span className="text-[#F3DA9A]">{dayScheduleData.holdCount} hold</span>
+                    </>
+                  )}
                   <span>•</span>
                   <span className="text-amber-300">{dayScheduleData.pendingCount} pending</span>
                   <span>•</span>
@@ -682,6 +757,48 @@ export default function BookingsEngine({
               </div>
             </div>
           </div>
+
+          {/* Per-Artist Off Days / Studio Holidays / Convention Blocks on this Day */}
+          {dayScheduleData.dayBlocks.length > 0 && (
+            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {dayScheduleData.dayBlocks.map((blk) => (
+                  <span
+                    key={blk.id}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-sans ${
+                      blk.scope === "studio" || blk.blockType === "holiday"
+                        ? "bg-rose-500/15 border-rose-500/35 text-rose-200"
+                        : "bg-purple-500/15 border-purple-500/35 text-purple-200"
+                    }`}
+                  >
+                    <CalendarOff size={13} />
+                    <span>
+                      <strong>
+                        {blk.scope === "studio" ? "Studio" : blk.artistName || "Artist"}:
+                      </strong>{" "}
+                      {blk.title}
+                      {blk.notes ? ` (${blk.notes})` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${blk.title}`}
+                      onClick={() => void onDeleteBlock(blk.id)}
+                      className="opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenBlockModal({ date: scheduleDate })}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-sans uppercase tracking-wider text-white/75 hover:text-white cursor-pointer"
+              >
+                + Add Off / Holiday
+              </button>
+            </div>
+          )}
 
           {/* Closed / Blocked Day Notice */}
           {scheduleClosedNotice && (
@@ -824,6 +941,7 @@ export default function BookingsEngine({
               <div className="space-y-3">
                 {dayScheduleData.scheduledSessions.map((b) => {
                   const isPending = b.status === "pending" || !b.status;
+                  const isHold = b.status === "hold";
                   const isConfirmed = b.status === "confirmed";
                   const isCompleted = b.status === "completed";
                   const isWalkInLive = (b.requestedTimeSlot || "")
@@ -907,19 +1025,21 @@ export default function BookingsEngine({
                               className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
                                 isPending
                                   ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
+                                  : isHold
+                                  ? "bg-[#C5A059]/20 text-[#F3DA9A] border-[#C5A059]/45"
                                   : isConfirmed
                                   ? "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
                                   : "bg-white/10 text-white/75 border-white/20"
                               }`}
                             >
-                              {b.status || "pending"}
+                              {isHold ? "Hold (Deposit)" : b.status || "pending"}
                             </span>
                           </div>
 
                           <div className="text-xs text-white/55 flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="inline-flex items-center gap-1 text-white/85 font-medium">
                               <User size={12} className="text-emerald-400" />
-                              {b.preferredArtist || "Any Resident"}
+                              {b.preferredArtist || "Any Studio Artist"}
                             </span>
                             {b.placement && <span>• {b.placement}</span>}
                             {b.size && b.size !== "Consult in Studio" && (
@@ -931,7 +1051,7 @@ export default function BookingsEngine({
 
                       {/* Right: Quick Inline Actions */}
                       <div className="flex flex-wrap items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-white/10 shrink-0">
-                        {!isArtist && isPending && (
+                        {!isArtist && (isPending || isHold) && (
                           <button
                             type="button"
                             disabled={isUpdatingBooking === b._id}
@@ -943,7 +1063,7 @@ export default function BookingsEngine({
                             ) : (
                               <CheckCircle2 size={12} />
                             )}
-                            <span>Confirm</span>
+                            <span>{isHold ? "Confirm Deposit" : "Confirm"}</span>
                           </button>
                         )}
 
@@ -1015,6 +1135,7 @@ export default function BookingsEngine({
               [
                 { id: "all", label: "All Active", count: counts.all, icon: CalendarCheck, iconColor: "text-white/70" },
                 { id: "pending", label: "Pending Review", count: counts.pending, icon: Clock, iconColor: "text-amber-400" },
+                { id: "hold", label: "Holds (Deposit)", count: counts.hold, icon: PauseCircle, iconColor: "text-[#C5A059]" },
                 { id: "confirmed", label: "Confirmed", count: counts.confirmed, icon: CheckCircle2, iconColor: "text-emerald-400" },
                 { id: "completed", label: "Completed", count: counts.completed, icon: Check, iconColor: "text-white/60" },
                 { id: "cancelled", label: "Cancelled", count: counts.cancelled, icon: XCircle, iconColor: "text-rose-400" },
@@ -1207,6 +1328,7 @@ export default function BookingsEngine({
             {paginatedBookings.map((b) => {
               const isArchived = b.isArchived === true;
               const isPending = (b.status === "pending" || !b.status) && !isArchived;
+              const isHold = b.status === "hold" && !isArchived;
               const isConfirmed = b.status === "confirmed" && !isArchived;
               const isCompleted = b.status === "completed" && !isArchived;
               const isCancelled = b.status === "cancelled" && !isArchived;
@@ -1304,6 +1426,8 @@ export default function BookingsEngine({
                           className={`px-3.5 py-1.5 rounded-full font-sans text-[10px] font-bold tracking-widest uppercase flex items-center gap-1.5 ${
                             isPending
                               ? "bg-amber-400/20 text-amber-300 border border-amber-400/30"
+                              : isHold
+                              ? "bg-[#C5A059]/20 text-[#F3DA9A] border border-[#C5A059]/40"
                               : isConfirmed
                               ? "bg-emerald-400/20 text-emerald-300 border border-emerald-400/30"
                               : isCompleted
@@ -1314,10 +1438,11 @@ export default function BookingsEngine({
                           {isPending && (
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
                           )}
+                          {isHold && <PauseCircle size={12} />}
                           {isConfirmed && (
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                           )}
-                          <span>{b.status || "pending"}</span>
+                          <span>{isHold ? "Hold • Awaiting Deposit" : b.status || "pending"}</span>
                         </span>
                       )}
                     </div>
@@ -1333,6 +1458,11 @@ export default function BookingsEngine({
                         <CalendarCheck size={14} className="text-emerald-400 shrink-0" />
                         <span>{b.requestedDate}</span>
                       </span>
+                      {formatBsShort(b.requestedDate) && (
+                        <span className="text-[10px] font-mono text-[#C5A059]/80 block mt-0.5">
+                          {formatBsShort(b.requestedDate)}
+                        </span>
+                      )}
                     </div>
                     <div>
                       <span className="text-white/40 block text-[9px] uppercase tracking-widest mb-1">
@@ -1554,6 +1684,12 @@ export default function BookingsEngine({
                                 <span>Awaiting Admin Approval</span>
                               </span>
                             )}
+                            {isHold && (
+                              <span className="text-xs font-medium text-[#F3DA9A] bg-[#C5A059]/15 border border-[#C5A059]/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
+                                <PauseCircle size={13} className="text-[#C5A059]" />
+                                <span>Hold — Awaiting Deposit</span>
+                              </span>
+                            )}
                             {isConfirmed && (
                               <span className="text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono">
                                 <CheckCircle2 size={13} className="text-emerald-400" />
@@ -1587,7 +1723,7 @@ export default function BookingsEngine({
                         ) : (
                           /* Admin / Manager Controls */
                           <div className="flex flex-wrap items-center gap-2">
-                            {isPending && (
+                            {(isPending || isHold) && (
                               <>
                                 <button
                                   type="button"
@@ -1601,7 +1737,9 @@ export default function BookingsEngine({
                                     <CheckCircle2 size={14} />
                                   )}
                                   <span>
-                                    {isUnassignedTimeSlot(b.requestedTimeSlot)
+                                    {isHold
+                                      ? "Confirm Deposit & Lock"
+                                      : isUnassignedTimeSlot(b.requestedTimeSlot)
                                       ? "Assign Time & Confirm"
                                       : "Approve & Confirm"}
                                   </span>
@@ -1612,7 +1750,7 @@ export default function BookingsEngine({
                                   onClick={() => onUpdateStatus(b._id, "cancelled")}
                                   className="min-h-[40px] text-red-400/80 hover:text-red-300 px-4 py-2 rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer"
                                 >
-                                  Decline
+                                  {isHold ? "Release Hold" : "Decline"}
                                 </button>
                               </>
                             )}
@@ -1665,6 +1803,30 @@ export default function BookingsEngine({
                               <Edit3 size={13} />
                               <span>Edit Details</span>
                             </button>
+
+                            {(isConfirmed || isHold) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenManualBooking({
+                                    date: shiftDateString(b.requestedDate || todayStr, 1),
+                                    artist: b.preferredArtist,
+                                    clientName: b.clientName,
+                                    clientPhone: b.clientPhone,
+                                    clientEmail: b.clientEmail,
+                                    placement: b.placement,
+                                    size: b.size,
+                                    concept: b.concept,
+                                    status: isHold ? "hold" : "confirmed",
+                                  })
+                                }
+                                className="min-h-[40px] bg-[#C5A059]/10 hover:bg-[#C5A059]/20 text-[#F3DA9A] border border-[#C5A059]/30 px-3.5 py-2 rounded-xl text-xs font-medium tracking-wider uppercase transition-colors cursor-pointer flex items-center gap-1.5"
+                                title="Book next consecutive day for multi-day sleeve"
+                              >
+                                <CopyPlus size={13} />
+                                <span>+ Next Day</span>
+                              </button>
+                            )}
                           </div>
                         )}
 

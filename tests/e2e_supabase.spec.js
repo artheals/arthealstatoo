@@ -102,6 +102,7 @@ test.describe('Art Heals — Supabase Backend E2E Test Suite', () => {
     const openBookingsBtn = page.locator('button:has-text("Open Bookings Engine")');
     await expect(openBookingsBtn).toBeVisible({ timeout: 10000 });
     await openBookingsBtn.click();
+    await page.locator('[data-testid="booking-view-list"]').click();
 
     // Verify the booking submitted by Playwright appears in the schedule and clean it up
     const bookingCard = page.locator(`[data-booking-client="${testClientName}"]`).first();

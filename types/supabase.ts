@@ -167,7 +167,7 @@ export interface Database {
           size: string | null;
           concept: string | null;
           reference_image_url: string | null;
-          status: "pending" | "confirmed" | "completed" | "cancelled";
+          status: "pending" | "hold" | "confirmed" | "completed" | "cancelled";
           is_archived: boolean;
           archived_at: string | null;
           admin_notes: string | null;
@@ -193,7 +193,7 @@ export interface Database {
           size?: string | null;
           concept?: string | null;
           reference_image_url?: string | null;
-          status?: "pending" | "confirmed" | "completed" | "cancelled";
+          status?: "pending" | "hold" | "confirmed" | "completed" | "cancelled";
           is_archived?: boolean;
           archived_at?: string | null;
           admin_notes?: string | null;
@@ -300,6 +300,34 @@ export interface Database {
           }
         ];
       };
+      calendar_blocks: {
+        Row: {
+          id: string;
+          block_date: string;
+          scope: "studio" | "artist";
+          artist_id: string | null;
+          artist_name: string | null;
+          block_type: "off" | "holiday" | "convention" | "partial";
+          title: string;
+          notes: string;
+          created_by_staff_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          block_date: string;
+          scope?: "studio" | "artist";
+          artist_id?: string | null;
+          artist_name?: string | null;
+          block_type?: "off" | "holiday" | "convention" | "partial";
+          title?: string;
+          notes?: string;
+          created_by_staff_id?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["calendar_blocks"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -403,7 +431,7 @@ export interface Booking {
   healthNotes?: string;
   referenceImage?: string | ImageRefObject | null;
   reference_image_url?: string;
-  status: "pending" | "confirmed" | "completed" | "cancelled";
+  status: "pending" | "hold" | "confirmed" | "completed" | "cancelled";
   isArchived?: boolean;
   archivedAt?: string;
   adminNotes?: string;
@@ -413,6 +441,22 @@ export interface Booking {
   referredByName?: string;
   referredByEmail?: string;
   referredByStaffId?: string;
+}
+
+export type CalendarBlockScope = "studio" | "artist";
+export type CalendarBlockType = "off" | "holiday" | "convention" | "partial";
+
+export interface CalendarBlock {
+  id: string;
+  blockDate: string; // YYYY-MM-DD
+  scope: CalendarBlockScope;
+  artistId?: string | null;
+  artistName?: string | null;
+  blockType: CalendarBlockType;
+  title: string;
+  notes?: string;
+  createdByStaffId?: string | null;
+  createdAt?: string;
 }
 
 export interface Aftercare {

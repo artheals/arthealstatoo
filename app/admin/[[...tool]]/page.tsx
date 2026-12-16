@@ -72,8 +72,10 @@ import EditHealingProjectModal from "@/components/ui/EditHealingProjectModal";
 import AddStaffModal from "@/components/ui/AddStaffModal";
 import EditStaffModal from "@/components/ui/EditStaffModal";
 import NotificationPreviewModal from "@/components/ui/NotificationPreviewModal";
-import ManualBookingModal from "@/components/ui/ManualBookingModal";
+import ManualBookingModal, { type ManualBookingPrefill } from "@/components/ui/ManualBookingModal";
+import CalendarBlockModal from "@/components/ui/CalendarBlockModal";
 import EditBookingModal from "@/components/ui/EditBookingModal";
+import type { CalendarBlock } from "@/types/supabase";
 import ConfirmBookingModal, {
   type ConfirmBookingSchedulePayload,
 } from "@/components/ui/ConfirmBookingModal";
@@ -197,11 +199,15 @@ export default function CustomAdminDashboard() {
   const [aftercareList, setAftercareList] = useState<Aftercare[]>([]);
   const [healingProjects, setHealingProjects] = useState<HealingProject[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [isManualBookingOpen, setIsManualBookingOpen] = useState(false);
-  const [manualBookingPrefill, setManualBookingPrefill] = useState<{
+  const [calendarBlocks, setCalendarBlocks] = useState<CalendarBlock[]>([]);
+  const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+  const [blockModalPrefill, setBlockModalPrefill] = useState<{
     date?: string;
-    slot?: string;
+    artistName?: string;
   } | null>(null);
+  const [isManualBookingOpen, setIsManualBookingOpen] = useState(false);
+  const [manualBookingPrefill, setManualBookingPrefill] =
+    useState<ManualBookingPrefill | null>(null);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [isEditBookingOpen, setIsEditBookingOpen] = useState(false);
   const [confirmingBooking, setConfirmingBooking] = useState<Booking | null>(null);
@@ -349,6 +355,7 @@ export default function CustomAdminDashboard() {
         aftercareData,
         projectData,
         bookRes,
+        blocksRes,
         staffRes,
       ] = await Promise.all([
         getSiteSettings(false),
@@ -358,6 +365,7 @@ export default function CustomAdminDashboard() {
         role === "artist" ? Promise.resolve(null) : getAllAftercare(false),
         role === "artist" ? Promise.resolve(null) : getAllHealingProjects(false),
         fetch("/api/admin/bookings"),
+        fetch("/api/admin/calendar-blocks"),
         role === "admin" ? fetch("/api/admin/staff") : Promise.resolve(null),
       ]);
 
@@ -396,6 +404,11 @@ export default function CustomAdminDashboard() {
       if (bookRes && bookRes.ok) {
         const bookJson = await bookRes.json();
         setBookings(bookJson.bookings || []);
+      }
+
+      if (blocksRes && blocksRes.ok) {
+        const blocksJson = await blocksRes.json();
+        setCalendarBlocks(blocksJson.blocks || []);
       }
 
       if (staffRes && staffRes.ok) {
@@ -517,6 +530,7 @@ export default function CustomAdminDashboard() {
     setIsAuthenticated(false);
     setCurrentUser(null);
     setBookings([]);
+    setCalendarBlocks([]);
     setStaffList([]);
     setAnalyticsData(null);
     setActiveTab("overview");
@@ -1486,10 +1500,43 @@ export default function CustomAdminDashboard() {
   const confirmedBookingsCount = activeBookings.filter((b) => b.status === "confirmed").length;
   const completedBookingsCount = activeBookings.filter((b) => b.status === "completed").length;
 
-  const openManualBooking = useCallback((prefill?: { date?: string; slot?: string }) => {
+  const openManualBooking = useCallback((prefill?: ManualBookingPrefill) => {
     setManualBookingPrefill(prefill ?? null);
     setIsManualBookingOpen(true);
   }, []);
+
+  const openBlockModal = useCallback(
+    (prefill?: { date?: string; artistName?: string }) => {
+      setBlockModalPrefill(prefill ?? null);
+      setIsBlockModalOpen(true);
+    },
+    []
+  );
+
+  const handleDeleteCalendarBlock = useCallback(
+    async (blockId: string) => {
+      const previous = calendarBlocks;
+      setCalendarBlocks((prev) => prev.filter((blk) => blk.id !== blockId));
+      try {
+        const res = await fetch("/api/admin/calendar-blocks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "delete", id: blockId }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success) {
+          showToast("Removed calendar block.");
+        } else {
+          setCalendarBlocks(previous);
+          showToast(data?.error || "Failed to remove calendar block");
+        }
+      } catch {
+        setCalendarBlocks(previous);
+        showToast("Error removing calendar block");
+      }
+    },
+    [calendarBlocks, showToast]
+  );
 
   // Restrict tabs by role (Artist: overview/bookings; Manager: no staff/settings)
   useEffect(() => {
@@ -3656,11 +3703,15 @@ export default function CustomAdminDashboard() {
             <BookingsEngine
               bookings={scopedBookings}
               artists={artists}
+              calendarBlocks={calendarBlocks}
               settings={settings}
               isAdmin={isAdmin}
               isArtist={isArtist}
+              currentArtistName={currentUser?.name}
               isUpdatingBooking={isUpdatingBooking}
               onOpenManualBooking={openManualBooking}
+              onOpenBlockModal={openBlockModal}
+              onDeleteBlock={handleDeleteCalendarBlock}
               onUpdateStatus={handleUpdateBookingStatus}
               onRequestConfirm={setConfirmingBooking}
               onEditBooking={(b) => {
@@ -3750,13 +3801,18 @@ export default function CustomAdminDashboard() {
           setIsManualBookingOpen(false);
           setManualBookingPrefill(null);
         }}
-        onSuccess={(newBooking) => {
-          setBookings((prev) => [newBooking, ...prev]);
+        onSuccess={(newBooking, allCreated) => {
+          const createdList = allCreated && allCreated.length > 0 ? allCreated : [newBooking];
+          setBookings((prev) => [...createdList, ...prev]);
           if (!isArtist) loadAnalytics();
+          const daySuffix =
+            createdList.length > 1 ? ` (${createdList.length} session days)` : "";
           showToast(
             isArtist || newBooking.status === "pending"
-              ? `Booking request submitted for ${newBooking.clientName} (${newBooking.bookingRef || "Pending Review"})`
-              : `Reservation confirmed for ${newBooking.clientName} (${newBooking.bookingRef || "Walk-in"})`
+              ? `Booking request submitted for ${newBooking.clientName} (${newBooking.bookingRef || "Pending Review"})${daySuffix}`
+              : newBooking.status === "hold"
+              ? `Date held (awaiting deposit) for ${newBooking.clientName}${daySuffix}`
+              : `Reservation confirmed for ${newBooking.clientName} (${newBooking.bookingRef || "Walk-in"})${daySuffix}`
           );
         }}
         artists={artists.map((a) => ({ id: a._id, name: a.name }))}
@@ -3764,8 +3820,34 @@ export default function CustomAdminDashboard() {
         closeTime={settings.closeTime}
         initialDate={manualBookingPrefill?.date}
         initialSlot={manualBookingPrefill?.slot}
+        prefill={manualBookingPrefill}
+        calendarBlocks={calendarBlocks}
         existingBookings={bookings}
         maxBookingsPerSlot={settings.maxBookingsPerSlot}
+        currentUser={currentUser}
+      />
+
+      {/* Calendar Off-Day / Holiday / Convention Modal */}
+      <CalendarBlockModal
+        isOpen={isBlockModalOpen}
+        onClose={() => {
+          setIsBlockModalOpen(false);
+          setBlockModalPrefill(null);
+        }}
+        onSuccess={(createdBlocks) => {
+          if (createdBlocks.length > 0) {
+            setCalendarBlocks((prev) => [...prev, ...createdBlocks]);
+            showToast(
+              createdBlocks.length > 1
+                ? `Added "${createdBlocks[0].title}" across ${createdBlocks.length} days on calendar.`
+                : `Added "${createdBlocks[0].title}" to studio calendar.`
+            );
+          }
+        }}
+        initialDate={blockModalPrefill?.date}
+        initialArtistName={blockModalPrefill?.artistName}
+        artists={artists.map((a) => ({ id: a._id, name: a.name }))}
+        isArtist={isArtist}
         currentUser={currentUser}
       />
 

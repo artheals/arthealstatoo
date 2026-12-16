@@ -125,18 +125,27 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Validate studio open schedule, valid slot, same-day cutoff, per-artist & studio capacity
-    const [settingsRes, existingRes] = await Promise.all([
+    // 2. Validate studio open schedule, studio calendar blocks, valid slot, same-day cutoff & capacity
+    const [settingsRes, existingRes, studioBlockRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
         .select("id, requested_time_slot, preferred_artist, status")
         .eq("requested_date", requestedDate)
-        .in("status", ["pending", "confirmed"])
+        .in("status", ["pending", "hold", "confirmed"])
         .eq("is_archived", false),
+      supabaseAdmin
+        .from("calendar_blocks")
+        .select("title, block_type")
+        .eq("block_date", requestedDate)
+        .eq("scope", "studio")
+        .in("block_type", ["off", "holiday"])
+        .limit(1)
+        .maybeSingle(),
     ]);
 
     const settings = settingsRes.data;
+    const studioBlock = studioBlockRes.error ? null : studioBlockRes.data;
 
     if (settings?.is_temporarily_closed) {
       return NextResponse.json(
@@ -145,6 +154,13 @@ export async function POST(req: Request) {
             settings.closure_reason ||
             "Studio is temporarily closed for bookings. Please reach out on WhatsApp.",
         },
+        { status: 409 }
+      );
+    }
+
+    if (studioBlock) {
+      return NextResponse.json(
+        { error: `Studio is closed for ${studioBlock.title} on this date.` },
         { status: 409 }
       );
     }

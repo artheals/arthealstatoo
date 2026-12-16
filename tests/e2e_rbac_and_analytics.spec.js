@@ -104,6 +104,7 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await page.locator('[data-testid="hub-card-bookings"]').click();
 
     await expect(page.getByRole('heading', { name: /Studio Bookings/i })).toBeVisible({ timeout: 10000 });
+    await page.locator('[data-testid="booking-view-list"]').click();
 
     // Locate the card for testClientName
     const artistCard = page.locator(`[data-booking-client="${testClientName}"]`);
@@ -194,6 +195,7 @@ test.describe('Art Heals — Role-Based Access Control (RBAC) & Artist Analytics
     await page.locator('[data-testid="switcher-item-bookings"]').click();
 
     await expect(page.getByRole('heading', { name: /Studio Bookings/i })).toBeVisible({ timeout: 10000 });
+    await page.locator('[data-testid="booking-view-list"]').click();
 
     // Locate the newly created card for testClientName
     const card = page.locator(`[data-booking-client="${testClientName}"]`);

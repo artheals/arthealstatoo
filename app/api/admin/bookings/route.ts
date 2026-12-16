@@ -12,11 +12,12 @@ import { deleteSupabaseStorageUrl } from "@/lib/storage-cleanup";
 import type { Database, Booking } from "@/types/supabase";
 
 type BookingRow = Database["public"]["Tables"]["bookings"]["Row"];
-type BookingStatus = "pending" | "confirmed" | "completed" | "cancelled";
+type BookingStatus = "pending" | "hold" | "confirmed" | "completed" | "cancelled";
 type BookingSource = "online" | "walk-in" | "phone" | "dm";
 
 const VALID_STATUSES: readonly BookingStatus[] = [
   "pending",
+  "hold",
   "confirmed",
   "completed",
   "cancelled",
@@ -226,51 +227,77 @@ export async function POST(req: Request) {
       }
 
       const now = new Date().toISOString();
-      let created: BookingRow | null = null;
+
+      // Support multi-day sleeve / full-day bookings via optional additionalDates[] (up to 10 total days)
+      const rawExtraDates = Array.isArray(body.additionalDates) ? body.additionalDates : [];
+      const extraDates = rawExtraDates
+        .filter((d): d is string => typeof d === "string" && DATE_REGEX.test(d.trim()))
+        .map((d) => d.trim());
+      const allSessionDates = Array.from(new Set([requestedDate, ...extraDates]))
+        .sort()
+        .slice(0, 10);
+
+      const createdRows: BookingRow[] = [];
       let insertErrorMessage = "Failed to create booking";
 
-      // Retry up to 3 times if a unique booking_ref collision occurs
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const bookingRef = generateBookingRef(bookingSource);
-        const { data, error } = await supabaseAdmin
-          .from("bookings")
-          .insert({
-            booking_ref: bookingRef,
-            client_name: clientName,
-            client_phone: clientPhone || null,
-            client_email: clientEmail || null,
-            booking_source: bookingSource,
-            requested_date: requestedDate,
-            requested_time_slot: requestedTimeSlot,
-            preferred_artist: preferredArtist,
-            placement: placement || null,
-            size: size || null,
-            concept: concept || null,
-            status: bookingStatus,
-            admin_notes: adminNotes || "",
-            submitted_at: now,
-            confirmed_at: bookingStatus === "confirmed" ? now : null,
-            is_archived: false,
-            referred_by_name: referredByName,
-            referred_by_email: referredByEmail,
-            referred_by_staff_id: referredByStaffId,
-          })
-          .select("*")
-          .single();
+      for (let dayIdx = 0; dayIdx < allSessionDates.length; dayIdx++) {
+        const sessionDate = allSessionDates[dayIdx];
+        const multiDayTag =
+          allSessionDates.length > 1
+            ? `Session Day ${dayIdx + 1} of ${allSessionDates.length}`
+            : "";
+        const rowAdminNotes = [adminNotes, multiDayTag].filter(Boolean).join(" • ");
 
-        if (!error && data) {
-          created = data;
+        let insertedRow: BookingRow | null = null;
+        // Retry up to 3 times if a unique booking_ref collision occurs
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const bookingRef = generateBookingRef(bookingSource);
+          const { data, error } = await supabaseAdmin
+            .from("bookings")
+            .insert({
+              booking_ref: bookingRef,
+              client_name: clientName,
+              client_phone: clientPhone || null,
+              client_email: clientEmail || null,
+              booking_source: bookingSource,
+              requested_date: sessionDate,
+              requested_time_slot: requestedTimeSlot,
+              preferred_artist: preferredArtist,
+              placement: placement || null,
+              size: size || null,
+              concept: concept || null,
+              status: bookingStatus,
+              admin_notes: rowAdminNotes,
+              submitted_at: now,
+              confirmed_at: bookingStatus === "confirmed" ? now : null,
+              is_archived: false,
+              referred_by_name: referredByName,
+              referred_by_email: referredByEmail,
+              referred_by_staff_id: referredByStaffId,
+            })
+            .select("*")
+            .single();
+
+          if (!error && data) {
+            insertedRow = data;
+            break;
+          }
+          insertErrorMessage = error?.message || insertErrorMessage;
+          if (error?.code !== "23505") {
+            break;
+          }
+        }
+
+        if (!insertedRow) {
+          if (createdRows.length === 0) {
+            return NextResponse.json({ error: insertErrorMessage }, { status: 500 });
+          }
           break;
         }
-        insertErrorMessage = error?.message || insertErrorMessage;
-        if (error?.code !== "23505") {
-          break;
-        }
+        createdRows.push(insertedRow);
       }
 
-      if (!created) {
-        return NextResponse.json({ error: insertErrorMessage }, { status: 500 });
-      }
+      let created: BookingRow = createdRows[0];
 
       // Auto-send confirmation email on front-desk confirmed bookings when a valid client email is provided
       if (!isArtist && bookingStatus === "confirmed" && EMAIL_REGEX.test(clientEmail)) {
@@ -306,7 +333,10 @@ export async function POST(req: Request) {
             .eq("id", created.id)
             .select("*")
             .single();
-          if (withLog) created = withLog;
+          if (withLog) {
+            created = withLog;
+            createdRows[0] = withLog;
+          }
         } catch (emailErr) {
           console.error("Manual booking confirmation email failed:", emailErr);
         }
@@ -315,6 +345,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         booking: mapBookingRow(created),
+        bookings: createdRows.map(mapBookingRow),
       });
     }
 

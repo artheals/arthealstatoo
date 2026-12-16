@@ -58,18 +58,27 @@ export async function GET(req: Request) {
       });
     }
 
-    // 2. Fetch studio schedule & active bookings via server-only admin client
-    const [settingsRes, bookingsRes] = await Promise.all([
+    // 2. Fetch studio schedule, studio-wide calendar blocks & active bookings via server-only admin client
+    const [settingsRes, bookingsRes, studioBlockRes] = await Promise.all([
       supabaseAdmin.from("site_settings").select("*").limit(1).maybeSingle(),
       supabaseAdmin
         .from("bookings")
         .select("requested_time_slot, preferred_artist, status")
         .eq("requested_date", date)
-        .in("status", ["pending", "confirmed"])
+        .in("status", ["pending", "hold", "confirmed"])
         .eq("is_archived", false),
+      supabaseAdmin
+        .from("calendar_blocks")
+        .select("title, block_type")
+        .eq("block_date", date)
+        .eq("scope", "studio")
+        .in("block_type", ["off", "holiday"])
+        .limit(1)
+        .maybeSingle(),
     ]);
 
     const settings = settingsRes.data;
+    const studioBlock = studioBlockRes.error ? null : studioBlockRes.data;
 
     if (settings?.is_temporarily_closed) {
       return NextResponse.json({
@@ -78,6 +87,15 @@ export async function GET(req: Request) {
         reason:
           settings.closure_reason ||
           "Studio is temporarily closed for renovation/ceremony",
+        slots: [],
+      });
+    }
+
+    if (studioBlock) {
+      return NextResponse.json({
+        date,
+        isClosed: true,
+        reason: `Studio is closed for ${studioBlock.title}`,
         slots: [],
       });
     }

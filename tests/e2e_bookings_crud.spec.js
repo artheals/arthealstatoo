@@ -72,6 +72,7 @@ test.describe('Art Heals — Bookings Engine CRUD E2E Test', () => {
     // ─── 3. Open "Bookings Engine" tab ────────────────────────────
     await clickSidebarTab('Bookings Engine');
     await expect(page.getByRole('heading', { name: /Studio Bookings/i })).toBeVisible({ timeout: 10000 });
+    await page.locator('[data-testid="booking-view-list"]').click();
 
     // Verify booking card appears in active schedule
     const card = getBookingCard();
